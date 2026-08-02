@@ -1,0 +1,363 @@
+import 'package:drift/drift.dart';
+
+import '../core/fsrs.dart';
+import 'app_database.dart';
+import 'content_database.dart';
+
+/// A component character of a kanji, e.g. ('日', 'sun') for 明.
+/// See tool/seed_db/README.md — real KRADFILE/KANJIDIC2 data, not an
+/// invented "why this kanji" story.
+class KanjiComponent {
+  final String character;
+  final String meaning;
+  const KanjiComponent(this.character, this.meaning);
+}
+
+class KanjiFact {
+  final String character;
+  final String meanings;
+  final String onyomi;
+  final String kunyomi;
+  final List<KanjiComponent> components;
+
+  const KanjiFact({
+    required this.character,
+    required this.meanings,
+    required this.onyomi,
+    required this.kunyomi,
+    required this.components,
+  });
+
+  factory KanjiFact.fromRow(KanjiData row) {
+    final components = row.components.isEmpty
+        ? const <KanjiComponent>[]
+        : row.components.split(', ').map((part) {
+            final i = part.indexOf(':');
+            return i < 0
+                ? KanjiComponent(part, '')
+                : KanjiComponent(part.substring(0, i), part.substring(i + 1));
+          }).toList();
+    return KanjiFact(
+      character: row.character,
+      meanings: row.meanings,
+      onyomi: row.onyomi,
+      kunyomi: row.kunyomi,
+      components: components,
+    );
+  }
+}
+
+enum ContentKind { vocab, kanji }
+
+/// One reviewable item for the session: either a vocab word or a
+/// standalone kanji. [isNew] means it has no review_cards row yet, so the
+/// UI should show the learn walkthrough before the first graded rep.
+class StudyItem {
+  final ContentKind kind;
+  final int contentId;
+  final String headword;
+  final String reading;
+  final String meaning;
+  final bool isNew;
+  final CardState state;
+
+  /// Component kanji of a vocab word's headword, for the learn flow.
+  /// Empty for kana-only words and for kanji-kind items (already atomic).
+  final List<KanjiFact> kanjiBreakdown;
+
+  const StudyItem({
+    required this.kind,
+    required this.contentId,
+    required this.headword,
+    required this.reading,
+    required this.meaning,
+    required this.isNew,
+    required this.state,
+    required this.kanjiBreakdown,
+  });
+
+  String get contentTypeLabel => kind == ContentKind.vocab ? 'vocab' : 'kanji';
+}
+
+bool isKanjiChar(String ch) {
+  final cp = ch.runes.first;
+  return (cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 && cp <= 0x4dbf);
+}
+
+String combineReadings(String onyomi, String kunyomi) {
+  final parts = [
+    if (onyomi.isNotEmpty) onyomi,
+    if (kunyomi.isNotEmpty) kunyomi,
+  ];
+  return parts.join(' / ');
+}
+
+/// Builds a study queue (due reviews first, filled out with new words) and
+/// grades items against [Fsrs], persisting the result to [app].
+class StudySession {
+  final ContentDatabase content;
+  final AppDatabase app;
+  final Fsrs _fsrs = Fsrs();
+
+  StudySession({required this.content, required this.app});
+
+  Future<List<StudyItem>> buildQueue({int cap = 15, DateTime? now}) async {
+    final t = now ?? DateTime.now();
+    final due = await _dueItems(t, cap);
+    final remaining = cap - due.length;
+    final fresh = remaining > 0 ? await _newItems(remaining) : <StudyItem>[];
+    return [...due, ...fresh];
+  }
+
+  Future<List<StudyItem>> _dueItems(DateTime now, int cap) async {
+    final rows = await (app.select(app.reviewCards)
+          ..where((t) => t.due.isSmallerOrEqualValue(now))
+          ..orderBy([(t) => OrderingTerm(expression: t.due)])
+          ..limit(cap))
+        .get();
+
+    final items = <StudyItem>[];
+    for (final row in rows) {
+      final item = await _fromReviewCard(row);
+      if (item != null) items.add(item);
+    }
+    return items;
+  }
+
+  Future<StudyItem?> _fromReviewCard(ReviewCard row) async {
+    final state = CardState(
+      stability: row.stability,
+      difficulty: row.difficulty,
+      due: row.due,
+      lastReviewedAt: row.lastReviewedAt,
+      reps: row.reps,
+      lapses: row.lapses,
+    );
+
+    if (row.contentType == 'vocab') {
+      final v = await (content.select(content.vocab)
+            ..where((t) => t.id.equals(row.contentId)))
+          .getSingleOrNull();
+      if (v == null) return null;
+      return StudyItem(
+        kind: ContentKind.vocab,
+        contentId: v.id,
+        headword: v.kanjiForm ?? v.reading,
+        reading: v.reading,
+        meaning: v.meaning,
+        isNew: false,
+        state: state,
+        kanjiBreakdown: await _kanjiBreakdownFor(v.kanjiForm),
+      );
+    } else {
+      final k = await (content.select(content.kanji)
+            ..where((t) => t.id.equals(row.contentId)))
+          .getSingleOrNull();
+      if (k == null) return null;
+      return StudyItem(
+        kind: ContentKind.kanji,
+        contentId: k.id,
+        headword: k.character,
+        reading: combineReadings(k.onyomi, k.kunyomi),
+        meaning: k.meanings,
+        isNew: false,
+        state: state,
+        kanjiBreakdown: const [],
+      );
+    }
+  }
+
+  Future<List<KanjiFact>> _kanjiBreakdownFor(String? kanjiForm) async {
+    if (kanjiForm == null) return const [];
+    final facts = <KanjiFact>[];
+    final seen = <String>{};
+    for (final ch in kanjiForm.split('')) {
+      if (!isKanjiChar(ch) || !seen.add(ch)) continue;
+      final row = await (content.select(content.kanji)
+            ..where((t) => t.character.equals(ch)))
+          .getSingleOrNull();
+      if (row != null) facts.add(KanjiFact.fromRow(row));
+    }
+    return facts;
+  }
+
+  Future<Set<int>> _reviewedIds(String contentType) async {
+    final rows = await (app.select(app.reviewCards)
+          ..where((t) => t.contentType.equals(contentType)))
+        .get();
+    return rows.map((r) => r.contentId).toSet();
+  }
+
+  Future<List<StudyItem>> _newItems(int count) async {
+    final reviewedVocab = await _reviewedIds('vocab');
+    final reviewedKanji = await _reviewedIds('kanji');
+
+    final newVocab = await _fetchNewVocab(reviewedVocab, count);
+    final newKanji = await _fetchNewKanji(reviewedKanji, count);
+
+    final items = <StudyItem>[];
+    var vi = 0, ki = 0;
+    while (items.length < count && (vi < newVocab.length || ki < newKanji.length)) {
+      if (vi < newVocab.length) {
+        items.add(await _fromVocabRow(newVocab[vi++], isNew: true));
+      }
+      if (items.length >= count) break;
+      if (ki < newKanji.length) {
+        items.add(_fromKanjiRow(newKanji[ki++], isNew: true));
+      }
+    }
+    return items;
+  }
+
+  Future<StudyItem> _fromVocabRow(VocabData v, {required bool isNew}) async {
+    return StudyItem(
+      kind: ContentKind.vocab,
+      contentId: v.id,
+      headword: v.kanjiForm ?? v.reading,
+      reading: v.reading,
+      meaning: v.meaning,
+      isNew: isNew,
+      state: CardState.fresh(),
+      kanjiBreakdown: await _kanjiBreakdownFor(v.kanjiForm),
+    );
+  }
+
+  StudyItem _fromKanjiRow(KanjiData k, {required bool isNew}) {
+    return StudyItem(
+      kind: ContentKind.kanji,
+      contentId: k.id,
+      headword: k.character,
+      reading: combineReadings(k.onyomi, k.kunyomi),
+      meaning: k.meanings,
+      isNew: isNew,
+      state: CardState.fresh(),
+      kanjiBreakdown: const [],
+    );
+  }
+
+  Future<List<VocabData>> _fetchNewVocab(Set<int> excluded, int count) async {
+    final result = <VocabData>[];
+    for (final tier in ['N5', 'N4']) {
+      final remaining = count - result.length;
+      if (remaining <= 0) break;
+      final query = content.select(content.vocab)
+        ..where((t) {
+          final tierMatch = t.jlptLevel.equals(tier);
+          return excluded.isEmpty ? tierMatch : tierMatch & t.id.isNotIn(excluded);
+        })
+        ..orderBy([(t) => OrderingTerm(expression: t.id)])
+        ..limit(remaining);
+      result.addAll(await query.get());
+    }
+    return result;
+  }
+
+  Future<List<KanjiData>> _fetchNewKanji(Set<int> excluded, int count) async {
+    final result = <KanjiData>[];
+    for (final tier in ['N5', 'N4']) {
+      final remaining = count - result.length;
+      if (remaining <= 0) break;
+      final query = content.select(content.kanji)
+        ..where((t) {
+          final tierMatch = t.jlptLevel.equals(tier);
+          return excluded.isEmpty ? tierMatch : tierMatch & t.id.isNotIn(excluded);
+        })
+        ..orderBy([(t) => OrderingTerm(expression: t.id)])
+        ..limit(remaining);
+      result.addAll(await query.get());
+    }
+    return result;
+  }
+
+  /// Grades [item], updates its FSRS state, and persists both the card
+  /// state and a review log row.
+  Future<CardState> grade(StudyItem item, Rating rating, {DateTime? now}) async {
+    final newState = _fsrs.review(item.state, rating, now: now);
+    final contentType = item.contentTypeLabel;
+
+    // insertOnConflictUpdate alone targets the autoincrement `id` (never
+    // set on insert, so it never collides) while the real uniqueness
+    // constraint is on (contentType, contentId) -- without an explicit
+    // conflict target, SQLite still enforces that constraint and throws
+    // on the second review of the same card. Target it explicitly.
+    await app.into(app.reviewCards).insert(
+          ReviewCardsCompanion(
+            contentType: Value(contentType),
+            contentId: Value(item.contentId),
+            stability: Value(newState.stability),
+            difficulty: Value(newState.difficulty),
+            due: Value(newState.due),
+            lastReviewedAt: Value(newState.lastReviewedAt),
+            reps: Value(newState.reps),
+            lapses: Value(newState.lapses),
+          ),
+          onConflict: DoUpdate(
+            (old) => ReviewCardsCompanion.custom(
+              stability: Constant(newState.stability),
+              difficulty: Constant(newState.difficulty),
+              due: Constant(newState.due),
+              lastReviewedAt: newState.lastReviewedAt == null
+                  ? const Constant(null)
+                  : Constant(newState.lastReviewedAt),
+              reps: Constant(newState.reps),
+              lapses: Constant(newState.lapses),
+            ),
+            target: [app.reviewCards.contentType, app.reviewCards.contentId],
+          ),
+        );
+
+    final cardRow = await (app.select(app.reviewCards)
+          ..where((t) => t.contentType.equals(contentType) & t.contentId.equals(item.contentId)))
+        .getSingle();
+
+    await app.into(app.reviewLogs).insert(
+          ReviewLogsCompanion.insert(
+            cardId: cardRow.id,
+            rating: rating.index + 1,
+            elapsedDaysSincePrior: item.state.lastReviewedAt == null
+                ? 0
+                : newState.lastReviewedAt!.difference(item.state.lastReviewedAt!).inDays,
+          ),
+        );
+
+    return newState;
+  }
+
+  /// Consecutive-day count ending at the most recent day with at least one
+  /// review — doesn't reset on a missed day, just stops climbing. Whether
+  /// that most recent active day is today tells the UI to show it lit vs
+  /// dimmed. See README's "soft streaks" design principle.
+  Future<StreakInfo> streak({DateTime? now}) async {
+    final t = now ?? DateTime.now();
+    final logs = await app.select(app.reviewLogs).get();
+    if (logs.isEmpty) return const StreakInfo(count: 0, activeToday: false);
+
+    final days = <DateTime>{};
+    for (final log in logs) {
+      final d = log.reviewedAt;
+      days.add(DateTime(d.year, d.month, d.day));
+    }
+    final sortedDays = days.toList()..sort((a, b) => b.compareTo(a));
+
+    var count = 1;
+    var cursor = sortedDays.first;
+    for (var i = 1; i < sortedDays.length; i++) {
+      final expectedPrev = cursor.subtract(const Duration(days: 1));
+      if (sortedDays[i] == expectedPrev) {
+        count++;
+        cursor = sortedDays[i];
+      } else {
+        break;
+      }
+    }
+
+    final today = DateTime(t.year, t.month, t.day);
+    return StreakInfo(count: count, activeToday: sortedDays.first == today);
+  }
+}
+
+class StreakInfo {
+  final int count;
+  final bool activeToday;
+  const StreakInfo({required this.count, required this.activeToday});
+}

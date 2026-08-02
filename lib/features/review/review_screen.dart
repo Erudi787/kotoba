@@ -1,16 +1,587 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-/// Placeholder for the core review loop screen (Phase 1).
-/// Zero menus between app launch and first card — see plan.
-class ReviewScreen extends StatelessWidget {
-  const ReviewScreen({super.key});
+import '../../core/fsrs.dart';
+import '../../data/app_database.dart';
+import '../../data/content_database.dart';
+import '../../data/study_session.dart';
+
+const _againColor = Color(0xFFB5473A);
+const _hardColor = Color(0xFFA5741E);
+const _goodColor = Color(0xFF227A5B);
+const _easyColor = Color(0xFF2B6BB8);
+
+/// The core review loop: a capped session (15 cards / 5 min, whichever
+/// comes first) mixing due reviews with new words, one card at a time —
+/// zero menus between app launch and the first card. New vocab words get
+/// a short learn walkthrough (word -> each kanji -> its components)
+/// before their first graded rep; everything else goes straight to
+/// reveal/rate.
+class ReviewScreen extends StatefulWidget {
+  final ContentDatabase contentDb;
+  final AppDatabase appDb;
+  final int sessionCap;
+  final Duration sessionTimeCap;
+
+  const ReviewScreen({
+    super.key,
+    required this.contentDb,
+    required this.appDb,
+    this.sessionCap = 15,
+    this.sessionTimeCap = const Duration(minutes: 5),
+  });
+
+  @override
+  State<ReviewScreen> createState() => _ReviewScreenState();
+}
+
+enum _Phase { loading, learning, reviewing, complete }
+
+class _ReviewScreenState extends State<ReviewScreen> {
+  late final StudySession _session;
+  List<StudyItem> _queue = const [];
+  int _index = 0;
+  int _learnStep = 0;
+  bool _revealed = false;
+  int _againCount = 0;
+  int _okCount = 0;
+  DateTime? _sessionStart;
+  StreakInfo _streak = const StreakInfo(count: 0, activeToday: false);
+  _Phase _phase = _Phase.loading;
+  Timer? _capTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = StudySession(content: widget.contentDb, app: widget.appDb);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _capTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final queue = await _session.buildQueue(cap: widget.sessionCap);
+    final streak = await _session.streak();
+    if (!mounted) return;
+    setState(() {
+      _queue = queue;
+      _streak = streak;
+      _sessionStart = DateTime.now();
+      _index = 0;
+      _learnStep = 0;
+      _revealed = false;
+      _phase = queue.isEmpty ? _Phase.complete : _startPhaseFor(queue.first);
+    });
+    _armCapTimer();
+  }
+
+  _Phase _startPhaseFor(StudyItem item) =>
+      (item.isNew && item.kanjiBreakdown.isNotEmpty) ? _Phase.learning : _Phase.reviewing;
+
+  void _armCapTimer() {
+    _capTimer?.cancel();
+    final start = _sessionStart;
+    if (start == null) return;
+    final remaining = widget.sessionTimeCap - DateTime.now().difference(start);
+    if (remaining <= Duration.zero) {
+      _finishSession();
+      return;
+    }
+    _capTimer = Timer(remaining, _finishSession);
+  }
+
+  void _finishSession() {
+    if (!mounted || _phase == _Phase.complete) return;
+    _capTimer?.cancel();
+    setState(() => _phase = _Phase.complete);
+  }
+
+  StudyItem get _current => _queue[_index];
+
+  void _startReviewingCurrent() {
+    setState(() {
+      _phase = _Phase.reviewing;
+      _revealed = false;
+    });
+  }
+
+  void _learnNext() {
+    final totalSteps = 1 + _current.kanjiBreakdown.length;
+    if (_learnStep < totalSteps - 1) {
+      setState(() => _learnStep++);
+    } else {
+      _startReviewingCurrent();
+    }
+  }
+
+  void _learnBack() {
+    if (_learnStep > 0) setState(() => _learnStep--);
+  }
+
+  void _reveal() {
+    if (_revealed) return;
+    setState(() => _revealed = true);
+  }
+
+  Future<void> _rate(Rating rating) async {
+    if (!_revealed) return;
+    await _session.grade(_current, rating);
+
+    if (rating == Rating.again) {
+      _againCount++;
+    } else {
+      _okCount++;
+    }
+
+    final start = _sessionStart;
+    final elapsed = start == null ? Duration.zero : DateTime.now().difference(start);
+    final nextIndex = _index + 1;
+    if (nextIndex >= _queue.length || elapsed >= widget.sessionTimeCap) {
+      _finishSession();
+      return;
+    }
+
+    setState(() {
+      _index = nextIndex;
+      _learnStep = 0;
+      _revealed = false;
+      _phase = _startPhaseFor(_current);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(
-        child: Text('review loop — Phase 1'),
+    switch (_phase) {
+      case _Phase.loading:
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      case _Phase.complete:
+        return _CompleteView(again: _againCount, ok: _okCount, streak: _streak);
+      case _Phase.learning:
+        final totalSteps = 1 + _current.kanjiBreakdown.length;
+        return _LearnView(
+          item: _current,
+          step: _learnStep,
+          totalSteps: totalSteps,
+          progress: _index + 1,
+          total: _queue.length,
+          streak: _streak,
+          onNext: _learnNext,
+          onBack: _learnBack,
+        );
+      case _Phase.reviewing:
+        return _StudyView(
+          item: _current,
+          revealed: _revealed,
+          progress: _index + 1,
+          total: _queue.length,
+          streak: _streak,
+          onReveal: _reveal,
+          onRate: _rate,
+        );
+    }
+  }
+}
+
+class _SessionHeader extends StatelessWidget {
+  final int progress;
+  final int total;
+  final StreakInfo streak;
+
+  const _SessionHeader({required this.progress, required this.total, required this.streak});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(100),
+              child: LinearProgressIndicator(
+                value: total == 0 ? 0 : progress / total,
+                minHeight: 5,
+                backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '$progress / $total',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+          ),
+          const SizedBox(width: 10),
+          Icon(
+            Icons.local_fire_department,
+            size: 16,
+            color: streak.activeToday
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.outline,
+          ),
+          const SizedBox(width: 2),
+          Text('${streak.count}', style: Theme.of(context).textTheme.bodySmall),
+        ],
       ),
+    );
+  }
+}
+
+class _LearnView extends StatelessWidget {
+  final StudyItem item;
+  final int step;
+  final int totalSteps;
+  final int progress;
+  final int total;
+  final StreakInfo streak;
+  final VoidCallback onNext;
+  final VoidCallback onBack;
+
+  const _LearnView({
+    required this.item,
+    required this.step,
+    required this.totalSteps,
+    required this.progress,
+    required this.total,
+    required this.streak,
+    required this.onNext,
+    required this.onBack,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isWordStep = step == 0;
+    final kanji = isWordStep ? null : item.kanjiBreakdown[step - 1];
+    final isLastStep = step == totalSteps - 1;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            _SessionHeader(progress: progress, total: total, streak: streak),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              child: Row(
+                children: List.generate(totalSteps, (i) {
+                  return Expanded(
+                    child: Container(
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: i <= step
+                            ? Theme.of(context).colorScheme.primary
+                            : Theme.of(context).colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: isWordStep ? _wordStep(context) : _kanjiStep(context, kanji!),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: Row(
+                children: [
+                  if (step > 0) TextButton(onPressed: onBack, child: const Text('Back')),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: onNext,
+                    child: Text(isLastStep ? 'Start reviewing' : 'Next'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _wordStep(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('New word', style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 16),
+        Text(item.headword, style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 8),
+        Text(item.reading, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(item.meaning, style: Theme.of(context).textTheme.bodyLarge),
+        const SizedBox(height: 24),
+        Text(
+          'This word is new — a quick look at its kanji before it joins your reviews.',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Widget _kanjiStep(BuildContext context, KanjiFact kanji) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Kanji $step of ${totalSteps - 1} in ${item.headword}',
+          style: Theme.of(context).textTheme.labelMedium,
+        ),
+        const SizedBox(height: 12),
+        Text(kanji.character, style: const TextStyle(fontSize: 68, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 8),
+        Text(kanji.meanings, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 6),
+        Text(
+          combineReadings(kanji.onyomi, kanji.kunyomi),
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 20),
+        if (kanji.components.isEmpty)
+          Text(
+            "A building-block character — it doesn't break down further.",
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          )
+        else ...[
+          Text('MADE OF', style: Theme.of(context).textTheme.labelSmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.center,
+            children: kanji.components.map((c) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    Text(c.character, style: const TextStyle(fontSize: 22)),
+                    const SizedBox(height: 2),
+                    Text(c.meaning, style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StudyView extends StatelessWidget {
+  final StudyItem item;
+  final bool revealed;
+  final int progress;
+  final int total;
+  final StreakInfo streak;
+  final VoidCallback onReveal;
+  final ValueChanged<Rating> onRate;
+
+  const _StudyView({
+    required this.item,
+    required this.revealed,
+    required this.progress,
+    required this.total,
+    required this.streak,
+    required this.onReveal,
+    required this.onRate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            _SessionHeader(progress: progress, total: total, streak: streak),
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.kind == ContentKind.vocab ? 'VOCAB' : 'KANJI',
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      item.headword,
+                      style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 24,
+                      child: revealed
+                          ? Text(item.reading, style: Theme.of(context).textTheme.titleMedium)
+                          : null,
+                    ),
+                    SizedBox(
+                      height: 24,
+                      child: revealed
+                          ? Text(item.meaning, style: Theme.of(context).textTheme.bodyLarge)
+                          : null,
+                    ),
+                    if (!revealed) ...[
+                      const SizedBox(height: 22),
+                      OutlinedButton(onPressed: onReveal, child: const Text('Show answer')),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 150),
+              child: revealed
+                  ? _RateRow(item: item, onRate: onRate)
+                  : const SizedBox(height: 88, width: double.infinity),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RateRow extends StatelessWidget {
+  final StudyItem item;
+  final ValueChanged<Rating> onRate;
+
+  const _RateRow({required this.item, required this.onRate});
+
+  static String _formatInterval(Duration d) {
+    if (d.inDays < 1) return '<1d';
+    if (d.inDays < 30) return '${d.inDays}d';
+    if (d.inDays < 365) return '${(d.inDays / 30).round()}mo';
+    return '${(d.inDays / 365).round()}y';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fsrs = Fsrs();
+    final now = DateTime.now();
+
+    Widget button(Rating rating, String label, Color color) {
+      final preview = fsrs.review(item.state, rating, now: now);
+      final interval = _formatInterval(preview.due.difference(now));
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Material(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => onRate(rating),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                    Text(
+                      interval,
+                      style: TextStyle(color: color, fontSize: 10),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+      child: Row(
+        children: [
+          button(Rating.again, 'Again', _againColor),
+          button(Rating.hard, 'Hard', _hardColor),
+          button(Rating.good, 'Good', _goodColor),
+          button(Rating.easy, 'Easy', _easyColor),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompleteView extends StatelessWidget {
+  final int again;
+  final int ok;
+  final StreakInfo streak;
+
+  const _CompleteView({required this.again, required this.ok, required this.streak});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 26,
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              child: Icon(Icons.check, color: Theme.of(context).colorScheme.primary),
+            ),
+            const SizedBox(height: 16),
+            Text('Session done', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              'Back tomorrow keeps the streak lit.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Stat(value: '$again', label: 'Again'),
+                const SizedBox(width: 28),
+                _Stat(value: '$ok', label: 'Good+'),
+                const SizedBox(width: 28),
+                _Stat(value: '${streak.count}', label: 'Day streak'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  final String value;
+  final String label;
+
+  const _Stat({required this.value, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(value, style: Theme.of(context).textTheme.headlineSmall),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ],
     );
   }
 }

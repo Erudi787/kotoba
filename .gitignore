@@ -48,3 +48,4 @@ app.*.map.json
 # see tool/seed_db/README.md). The built content.sqlite output IS committed.
 tool/seed_db/JMdict_e*
 tool/seed_db/kanjidic2.xml*
+tool/seed_db/kradfile*

@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 part 'content_database.g.dart';
 
@@ -27,20 +28,42 @@ class Kanji extends Table {
   TextColumn get onyomi => text()(); // comma-separated
   TextColumn get kunyomi => text()(); // comma-separated
   TextColumn get jlptLevel => text()();
+
+  /// Component breakdown for the "learn" flow, e.g. "日:sun, 月:moon" for
+  /// 明 — sourced from KRADFILE, not asserted etymology. See
+  /// tool/seed_db/README.md for how this is built and why it's phrased as
+  /// components, not a causal "why" story.
+  TextColumn get components => text()();
 }
 
 @DriftDatabase(tables: [Vocab, Kanji])
 class ContentDatabase extends _$ContentDatabase {
   ContentDatabase() : super(_openConnection());
 
+  /// For tests: pass e.g. `NativeDatabase.memory()` and drift creates the
+  /// schema fresh, no asset/rootBundle loading involved.
+  ContentDatabase.forTesting(super.executor);
+
   @override
   int get schemaVersion => 1;
 }
+
+/// Bumped whenever tool/seed_db/build_content_db.py changes the seed DB's
+/// shape. Compared against the copied-out file's own `PRAGMA user_version`
+/// (set by that same script) so a schema change invalidates the on-device
+/// copy instead of silently keeping stale columns — this file is asset-only
+/// and drift's own schemaVersion/migration machinery doesn't see it, since
+/// the tables were created by the Python builder, not by drift.
+const _expectedContentSchemaVersion = 2;
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dir = await getApplicationDocumentsDirectory();
     final dbFile = File(p.join(dir.path, 'kotoba_content.sqlite'));
+
+    if (await dbFile.exists() && !await _isCurrentVersion(dbFile)) {
+      await dbFile.delete();
+    }
 
     if (!await dbFile.exists()) {
       final assetData = await rootBundle.load('assets/seed/content.sqlite');
@@ -54,4 +77,15 @@ LazyDatabase _openConnection() {
 
     return NativeDatabase.createInBackground(dbFile);
   });
+}
+
+Future<bool> _isCurrentVersion(File dbFile) async {
+  final db = sqlite3.open(dbFile.path);
+  try {
+    final result = db.select('PRAGMA user_version');
+    final version = result.first['user_version'] as int;
+    return version == _expectedContentSchemaVersion;
+  } finally {
+    db.dispose();
+  }
 }

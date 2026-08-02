@@ -1,16 +1,19 @@
 # seed_db
 
-Builds `assets/seed/content.sqlite` from JMdict + KANJIDIC2, filtered to
-JLPT N5/N4 tier.
+Builds `assets/seed/content.sqlite` from JMdict + KANJIDIC2 + KRADFILE-U,
+filtered to JLPT N5/N4 tier.
 
 Source files (not committed — see `.gitignore` — refetch as needed):
 
 - JMdict (XML) — http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz
 - KANJIDIC2 (XML) — http://www.edrdg.org/kanjidic/kanjidic2.xml.gz
+- KRADFILE-U (kanji radical decomposition) —
+  http://ftp.edrdg.org/pub/Nihongo/kradfile-u.gz
 
-Both are EDRDG dictionary files, free under their license (attribution
-required — see http://www.edrdg.org/jmdict/edict_doc.html and
-http://www.edrdg.org/kanjidic/kanjidic2/00_LICENCE.html).
+All three are EDRDG dictionary files, free under their license
+(attribution required — see http://www.edrdg.org/jmdict/edict_doc.html,
+http://www.edrdg.org/kanjidic/kanjidic2/00_LICENCE.html, and
+http://www.kanjicafe.com/kradfile_license.htm).
 
 ## Leveling heuristic
 
@@ -28,16 +31,36 @@ format). KANJIDIC2 still carries the legacy 4-level JLPT tag, so:
 This is an approximation, not authoritative JLPT word lists — acceptable
 for a personal v1 deck, not for a general-market product.
 
+## Kanji component breakdown
+
+Each kanji also gets a `components` field for the app's learn-a-new-word
+flow (word → kanji → components), e.g. `月:moon, 日:sun` for 明. This is
+deliberately **not** an etymology or mnemonic generator: most kanji are
+phono-semantic compounds (one component hints pronunciation, not
+meaning), so asserting a causal "sun + moon = bright" story for every
+kanji would often just be wrong. Instead each kanji gets its real visual
+components (from KRADFILE-U) paired with their real dictionary meanings
+(from KANJIDIC2) — factual and sourced, not invented.
+
+A handful of KRADFILE-U components (⺅, ⺌, ⺹, ⺾, ⻏, ⻖, ノ, ハ, マ, ヨ, 辶,
+｜, 𠆢) are pure radical/stroke forms with no KANJIDIC2 entry of their
+own, so they're glossed from `RADICAL_NAMES` in the script — a small
+hand-verified table, since there's no machine-readable EDRDG file mapping
+these forms to English names.
+
 ## Running it
 
 ```
 curl -fLO http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz
 curl -fLO http://www.edrdg.org/kanjidic/kanjidic2.xml.gz
-gunzip -k JMdict_e.gz kanjidic2.xml.gz
+curl -fLO http://ftp.edrdg.org/pub/Nihongo/kradfile-u.gz
+gunzip -k JMdict_e.gz kanjidic2.xml.gz kradfile-u.gz
 python3 -m pip install lxml
 python3 build_content_db.py
 ```
 
 Writes `../../assets/seed/content.sqlite` (schema matches
 `lib/data/content_database.dart` — Vocab, Kanji tables). Current output:
-~7.6k vocab rows, 284 kanji rows.
+~7.6k vocab rows, 284 kanji rows. Bumping the DB shape means bumping
+`CONTENT_SCHEMA_VERSION` in this script (and the matching constant in
+`content_database.dart`) so on-device copies get invalidated.

@@ -14,8 +14,11 @@ built for one user's daily use.
 ## Core loop (v1)
 
 SRS review engine (FSRS), vocab + kanji combined in one deck, JLPT
-N5/N4 tier. No grammar, listening, or speaking output in v1 — see
-non-goals below.
+N5/N4 tier. New vocab words get a one-time learn walkthrough (word →
+each component kanji → its real components, from KRADFILE/KANJIDIC2 —
+not invented etymology) before their first graded rep; everything else
+goes straight to reveal/rate. No grammar, listening, or speaking output
+in v1 — see non-goals below.
 
 ## Stack
 
@@ -36,7 +39,8 @@ gamification beyond soft streaks, multi-deck management, cloud sync.
 
 0. Repo scaffold, Flutter init, seed-data build script — **done**.
 1. Core SRS loop MVP: FSRS engine, review screen, session cap, local
-   persistence. Ship when usable daily. — **next**.
+   persistence. Ship when usable daily. — **built, not yet run on a
+   device** (see Status).
 2. Example sentences (Tatoeba), N3 tier expansion.
 3. Grammar points as reviewable cards (same engine, new content type).
 4. Listening cards, optional cloud sync.
@@ -52,6 +56,29 @@ gamification beyond soft streaks, multi-deck management, cloud sync.
   forgetting-curve exponent and a non-standard difficulty formula, both
   fixed.
 - `content.sqlite` built (`tool/seed_db/build_content_db.py`) from
-  JMdict + KANJIDIC2, ~7.6k vocab / 284 kanji rows across N5/N4 —
-  see `tool/seed_db/README.md` for the leveling heuristic (JMdict has
-  no native JLPT field, so this is an approximation, not authoritative).
+  JMdict + KANJIDIC2 + KRADFILE-U, ~9.2k vocab / 284 kanji rows across
+  N5/N4 — see `tool/seed_db/README.md` for the leveling heuristic (JMdict
+  has no native JLPT field, so this is an approximation, not
+  authoritative) and the kanji component-breakdown approach (real
+  KRADFILE data, not invented etymology).
+- Review loop wired up end to end: `lib/data/study_session.dart` builds
+  a capped session (due cards first, filled out with new words/kanji),
+  grades against `Fsrs`, and persists to `kotoba_review_state.sqlite`.
+  `lib/features/review/review_screen.dart` is the real screen — learn
+  walkthrough for new kanji-containing words, reveal/rate flashcard,
+  session-complete screen, soft streak indicator that dims (doesn't
+  reset) on a missed day.
+- Two real bugs found and fixed while building this: (1)
+  `vocab_tier_for_kanji`'s `isalpha()` check treated okurigana kana as
+  untiered kanji and silently dropped every kanji+kana word (食べる,
+  大きい, etc.) — ~1,556 words recovered. (2) `insertOnConflictUpdate`
+  on `review_cards` targeted the autoincrement `id` instead of the
+  `(contentType, contentId)` unique constraint, so grading the same
+  card a second time crashed with a `UNIQUE constraint failed` —
+  fixed with an explicit `DoUpdate` conflict target, covered by
+  `test/study_session_test.dart`.
+- Not yet verified: no Visual Studio toolchain in this environment, so
+  the app hasn't actually run on Windows desktop (or any device) —
+  verification so far is `flutter analyze` (clean) and the test suite
+  (17 tests, real sqlite + real widget tree, not mocked). Run it on a
+  real device before trusting it further.

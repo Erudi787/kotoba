@@ -46,6 +46,10 @@ class ReviewLogs extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
+  /// For tests: pass e.g. `NativeDatabase.memory()` and drift creates the
+  /// schema fresh, no on-disk file or asset loading involved.
+  AppDatabase.forTesting(super.executor);
+
   @override
   int get schemaVersion => 1;
 }
