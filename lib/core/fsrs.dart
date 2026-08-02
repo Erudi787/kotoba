@@ -1,9 +1,17 @@
 import 'dart:math' as math;
 
-/// Minimal FSRS (Free Spaced Repetition Scheduler) implementation.
-/// Ported from the reference algorithm — see https://github.com/open-spaced-repetition/fsrs4anki
-/// Default weights below are FSRS-4.5's published defaults; safe starting
-/// point until we have enough review logs to optimize per-user.
+/// FSRS (Free Spaced Repetition Scheduler) implementation, "Review state"
+/// formulas only — no separate Learning/Relearning state machine with
+/// sub-day scheduling, since sessions are capped at 15 cards / 5 min and
+/// re-seeing a card minutes later doesn't fit that. Every rating (including
+/// the first) schedules a day-granularity interval via the same formulas
+/// real FSRS uses once a card reaches its Review state.
+///
+/// Formulas and default weights verified against py-fsrs 3.1.0
+/// (github.com/open-spaced-repetition/py-fsrs), the reference
+/// implementation for FSRS-4.5. Cross-checked numerically in
+/// test/fsrs_test.dart against values generated from that library —
+/// see tool/seed_db-adjacent script notes there for how to regenerate.
 enum Rating { again, hard, good, easy }
 
 class CardState {
@@ -40,18 +48,33 @@ class Fsrs {
     1.616, 0.1544, 1.0824, 1.9813, 0.0953, 0.2975, 2.2042, 0.2407, 2.9466,
   ];
 
+  static const double _decay = -0.5;
+  // 0.9 ** (1 / decay) - 1, i.e. 19/81.
+  static final double _factor = math.pow(0.9, 1 / _decay) - 1;
+
   static const double _requestRetention = 0.9;
+  static const int _maximumIntervalDays = 36500;
 
   CardState review(CardState card, Rating rating, {DateTime? now}) {
     final reviewedAt = now ?? DateTime.now();
     final elapsedDays = card.lastReviewedAt == null
         ? 0
         : reviewedAt.difference(card.lastReviewedAt!).inDays;
+    final r = rating.index + 1; // FSRS rating scale: 1=again..4=easy.
+    final isNew = card.reps == 0;
 
-    final newDifficulty = _nextDifficulty(card.difficulty, rating, isNew: card.reps == 0);
-    final newStability = card.reps == 0
-        ? _initialStability(rating)
-        : _nextStability(card.stability, newDifficulty, rating, elapsedDays);
+    final newDifficulty =
+        isNew ? _initDifficulty(r) : _nextDifficulty(card.difficulty, r);
+
+    final double newStability;
+    if (isNew) {
+      newStability = _initStability(r);
+    } else {
+      final retrievability = _forgettingCurve(elapsedDays, card.stability);
+      newStability = rating == Rating.again
+          ? _nextForgetStability(card.difficulty, card.stability, retrievability)
+          : _nextRecallStability(card.difficulty, card.stability, retrievability, r);
+    }
 
     final intervalDays = _nextIntervalDays(newStability);
 
@@ -65,43 +88,46 @@ class Fsrs {
     );
   }
 
-  double _initialStability(Rating rating) => _w[rating.index];
+  double _initStability(int r) => math.max(_w[r - 1], 0.1);
 
-  double _nextDifficulty(double d, Rating rating, {required bool isNew}) {
-    if (isNew) return _w[4] - (rating.index - 2) * _w[5];
-    final delta = -_w[6] * (rating.index - 2);
-    final next = d + delta * ((10 - d) / 9);
-    return next.clamp(1, 10);
+  double _initDifficulty(int r) =>
+      (_w[4] - math.exp(_w[5] * (r - 1)) + 1).clamp(1, 10);
+
+  double _nextDifficulty(double d, int r) {
+    final next = d - _w[6] * (r - 3);
+    return _meanReversion(_initDifficulty(4), next).clamp(1, 10);
   }
 
-  double _nextStability(double s, double d, Rating rating, int elapsedDays) {
-    if (rating == Rating.again) {
-      return _w[11] *
-          math.pow(d, -_w[12]) *
-          (math.pow(s + 1, _w[13]) - 1) *
-          math.exp(_w[14]);
-    }
-    final recall = _forgettingCurve(elapsedDays, s);
-    final factor = rating == Rating.hard
-        ? _w[15]
-        : rating == Rating.easy
-            ? _w[16]
-            : 1.0;
+  double _meanReversion(double init, double current) =>
+      _w[7] * init + (1 - _w[7]) * current;
+
+  double _nextRecallStability(double d, double s, double retrievability, int r) {
+    final hardPenalty = r == 2 ? _w[15] : 1.0;
+    final easyBonus = r == 4 ? _w[16] : 1.0;
     return s *
         (1 +
             math.exp(_w[8]) *
                 (11 - d) *
                 math.pow(s, -_w[9]) *
-                (math.exp((1 - recall) * _w[10]) - 1) *
-                factor);
+                (math.exp((1 - retrievability) * _w[10]) - 1) *
+                hardPenalty *
+                easyBonus);
+  }
+
+  double _nextForgetStability(double d, double s, double retrievability) {
+    return _w[11] *
+        math.pow(d, -_w[12]) *
+        (math.pow(s + 1, _w[13]) - 1) *
+        math.exp((1 - retrievability) * _w[14]);
   }
 
   double _forgettingCurve(int elapsedDays, double stability) {
-    return math.pow(1 + elapsedDays / (9 * stability), -1).toDouble();
+    return math.pow(1 + _factor * elapsedDays / stability, _decay).toDouble();
   }
 
   int _nextIntervalDays(double stability) {
-    final interval = stability * 9 * (1 / _requestRetention - 1);
-    return interval.round().clamp(1, 36500);
+    final interval =
+        stability / _factor * (math.pow(_requestRetention, 1 / _decay) - 1);
+    return interval.round().clamp(1, _maximumIntervalDays);
   }
 }

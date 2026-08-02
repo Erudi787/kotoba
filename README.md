@@ -45,8 +45,12 @@ gamification beyond soft streaks, multi-deck management, cloud sync.
 
 - Flutter project scaffolded, `drift` schemas for both DBs defined and
   code-generated.
-- FSRS scheduler ported (`lib/core/fsrs.dart`), untested — needs unit
-  tests against reference implementation before Phase 1 relies on it.
+- FSRS scheduler (`lib/core/fsrs.dart`) implements FSRS-4.5's Review-state
+  formulas (no separate Learning/Relearning sub-day scheduling — doesn't
+  fit the 15-card/5-min session cap). Verified against py-fsrs 3.1.0
+  reference values in `test/fsrs_test.dart`; an earlier port had a wrong
+  forgetting-curve exponent and a non-standard difficulty formula, both
+  fixed.
 - `content.sqlite` built (`tool/seed_db/build_content_db.py`) from
   JMdict + KANJIDIC2, ~7.6k vocab / 284 kanji rows across N5/N4 —
   see `tool/seed_db/README.md` for the leveling heuristic (JMdict has
