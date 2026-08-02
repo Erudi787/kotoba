@@ -1,0 +1,57 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+part 'content_database.g.dart';
+
+/// Read-only dictionary content, built offline from JMdict + KANJIDIC2
+/// by tool/seed_db and shipped as a bundled asset (assets/seed/content.sqlite).
+/// Filtered to JLPT N5/N4 frequency tier for v1 — see plan Phase 0/1.
+class Vocab extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get kanjiForm => text().nullable()(); // null if kana-only word
+  TextColumn get reading => text()(); // kana reading
+  TextColumn get meaning => text()(); // primary English gloss
+  TextColumn get jlptLevel => text()(); // 'N5' | 'N4'
+  IntColumn get frequencyRank => integer().nullable()();
+}
+
+class Kanji extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get character => text()();
+  TextColumn get meanings => text()(); // comma-separated English glosses
+  TextColumn get onyomi => text()(); // comma-separated
+  TextColumn get kunyomi => text()(); // comma-separated
+  TextColumn get jlptLevel => text()();
+}
+
+@DriftDatabase(tables: [Vocab, Kanji])
+class ContentDatabase extends _$ContentDatabase {
+  ContentDatabase() : super(_openConnection());
+
+  @override
+  int get schemaVersion => 1;
+}
+
+LazyDatabase _openConnection() {
+  return LazyDatabase(() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final dbFile = File(p.join(dir.path, 'kotoba_content.sqlite'));
+
+    if (!await dbFile.exists()) {
+      final assetData = await rootBundle.load('assets/seed/content.sqlite');
+      await dbFile.writeAsBytes(
+        assetData.buffer.asUint8List(
+          assetData.offsetInBytes,
+          assetData.lengthInBytes,
+        ),
+      );
+    }
+
+    return NativeDatabase.createInBackground(dbFile);
+  });
+}

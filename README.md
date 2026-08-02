@@ -1,0 +1,52 @@
+# kotoba
+
+Personal JP language app, ADHD-friendly. Not a general-market product —
+built for one user's daily use.
+
+## Design principles
+
+- Zero friction start: app open → review card, <2 taps.
+- Sessions capped at 15 cards or 5 min, hard stop.
+- One card, one action per screen. No forms mid-review.
+- Immediate feedback (color + audio), no delay.
+- Soft streaks — missed day dims, doesn't reset.
+
+## Core loop (v1)
+
+SRS review engine (FSRS), vocab + kanji combined in one deck, JLPT
+N5/N4 tier. No grammar, listening, or speaking output in v1 — see
+non-goals below.
+
+## Stack
+
+Flutter (mobile), local-first via `drift`/sqlite. No backend for v1 —
+network round-trips are friction. Two on-device DBs:
+
+- `content.sqlite` — read-only, bundled asset, built offline by
+  `tool/seed_db` from JMdict + KANJIDIC2.
+- `kotoba_review_state.sqlite` — read-write, app-owned, holds FSRS
+  scheduling state + review logs.
+
+## Non-goals (v1)
+
+Grammar drills, listening/immersion, kana drills, speaking/output,
+gamification beyond soft streaks, multi-deck management, cloud sync.
+
+## Phases
+
+0. Repo scaffold, Flutter init, seed-data build script — **in progress**.
+1. Core SRS loop MVP: FSRS engine, review screen, session cap, local
+   persistence. Ship when usable daily.
+2. Example sentences (Tatoeba), N3 tier expansion.
+3. Grammar points as reviewable cards (same engine, new content type).
+4. Listening cards, optional cloud sync.
+
+## Status
+
+- Flutter project scaffolded, `drift` schemas for both DBs defined and
+  code-generated.
+- FSRS scheduler ported (`lib/core/fsrs.dart`), untested — needs unit
+  tests against reference implementation before Phase 1 relies on it.
+- `content.sqlite` not built yet — needs JMdict + KANJIDIC2 source
+  files (see `tool/seed_db/README.md`), fetched with permission before
+  writing the parser.
