@@ -34,9 +34,9 @@ gamification beyond soft streaks, multi-deck management, cloud sync.
 
 ## Phases
 
-0. Repo scaffold, Flutter init, seed-data build script — **in progress**.
+0. Repo scaffold, Flutter init, seed-data build script — **done**.
 1. Core SRS loop MVP: FSRS engine, review screen, session cap, local
-   persistence. Ship when usable daily.
+   persistence. Ship when usable daily. — **next**.
 2. Example sentences (Tatoeba), N3 tier expansion.
 3. Grammar points as reviewable cards (same engine, new content type).
 4. Listening cards, optional cloud sync.
@@ -47,6 +47,7 @@ gamification beyond soft streaks, multi-deck management, cloud sync.
   code-generated.
 - FSRS scheduler ported (`lib/core/fsrs.dart`), untested — needs unit
   tests against reference implementation before Phase 1 relies on it.
-- `content.sqlite` not built yet — needs JMdict + KANJIDIC2 source
-  files (see `tool/seed_db/README.md`), fetched with permission before
-  writing the parser.
+- `content.sqlite` built (`tool/seed_db/build_content_db.py`) from
+  JMdict + KANJIDIC2, ~7.6k vocab / 284 kanji rows across N5/N4 —
+  see `tool/seed_db/README.md` for the leveling heuristic (JMdict has
+  no native JLPT field, so this is an approximation, not authoritative).

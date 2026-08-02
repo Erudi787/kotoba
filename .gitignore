@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# seed_db source dictionaries (large, refetched from EDRDG, not committed —
+# see tool/seed_db/README.md). The built content.sqlite output IS committed.
+tool/seed_db/JMdict_e*
+tool/seed_db/kanjidic2.xml*
