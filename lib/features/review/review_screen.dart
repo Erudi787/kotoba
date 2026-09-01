@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/fsrs.dart';
 import '../../data/app_database.dart';
@@ -11,6 +12,24 @@ const _againColor = Color(0xFFB5473A);
 const _hardColor = Color(0xFFA5741E);
 const _goodColor = Color(0xFF227A5B);
 const _easyColor = Color(0xFF2B6BB8);
+
+Color _colorForRating(Rating rating) {
+  switch (rating) {
+    case Rating.again:
+      return _againColor;
+    case Rating.hard:
+      return _hardColor;
+    case Rating.good:
+      return _goodColor;
+    case Rating.easy:
+      return _easyColor;
+  }
+}
+
+/// How long the flash feedback stays on screen before the next card
+/// appears -- short enough to still feel immediate, long enough to
+/// actually register as feedback rather than a jump-cut.
+const _flashHold = Duration(milliseconds: 220);
 
 /// The core review loop: a capped session (15 cards / 5 min, whichever
 /// comes first) mixing due reviews with new words, one card at a time —
@@ -50,6 +69,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
   StreakInfo _streak = const StreakInfo(count: 0, activeToday: false);
   _Phase _phase = _Phase.loading;
   Timer? _capTimer;
+  Color? _flashColor;
+  int _flashToken = 0;
 
   @override
   void initState() {
@@ -130,13 +151,25 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Future<void> _rate(Rating rating) async {
     if (!_revealed) return;
-    await _session.grade(_current, rating);
 
+    // Feedback fires immediately on tap, independent of the (fast, but
+    // still async) DB write below -- "immediate feedback, no delay" is a
+    // stated design principle, not just a nice-to-have.
+    SystemSound.play(SystemSoundType.click);
+    setState(() {
+      _flashColor = _colorForRating(rating);
+      _flashToken++;
+    });
+
+    final graded = _session.grade(_current, rating);
     if (rating == Rating.again) {
       _againCount++;
     } else {
       _okCount++;
     }
+
+    await Future.wait([graded, Future.delayed(_flashHold)]);
+    if (!mounted) return;
 
     final start = _sessionStart;
     final elapsed = start == null ? Duration.zero : DateTime.now().difference(start);
@@ -156,14 +189,15 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final Widget content;
     switch (_phase) {
       case _Phase.loading:
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        content = const Scaffold(body: Center(child: CircularProgressIndicator()));
       case _Phase.complete:
-        return _CompleteView(again: _againCount, ok: _okCount, streak: _streak);
+        content = _CompleteView(again: _againCount, ok: _okCount, streak: _streak);
       case _Phase.learning:
         final totalSteps = 1 + _current.kanjiBreakdown.length;
-        return _LearnView(
+        content = _LearnView(
           item: _current,
           step: _learnStep,
           totalSteps: totalSteps,
@@ -174,7 +208,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           onBack: _learnBack,
         );
       case _Phase.reviewing:
-        return _StudyView(
+        content = _StudyView(
           item: _current,
           revealed: _revealed,
           progress: _index + 1,
@@ -184,6 +218,42 @@ class _ReviewScreenState extends State<ReviewScreen> {
           onRate: _rate,
         );
     }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        content,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: _FlashOverlay(key: ValueKey(_flashToken), color: _flashColor),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Full-screen color flash on rate — the color itself carries the
+/// semantic feedback (which rating you picked), the sound carries the
+/// "registered" feedback. Re-keyed on every rate so repeated same-color
+/// ratings still restart the fade instead of no-op'ing.
+class _FlashOverlay extends StatelessWidget {
+  final Color? color;
+
+  const _FlashOverlay({super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final flashColor = color;
+    if (flashColor == null) return const SizedBox.shrink();
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.35, end: 0.0),
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOut,
+      builder: (context, opacity, child) {
+        return Container(color: flashColor.withValues(alpha: opacity));
+      },
+    );
   }
 }
 
