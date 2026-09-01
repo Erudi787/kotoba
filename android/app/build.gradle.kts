@@ -8,7 +8,10 @@ plugins {
 android {
     namespace = "com.kotoba.kotoba"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // path_provider_android and sqlite3_flutter_libs both require 27.0.12077973,
+    // newer than flutter.ndkVersion (26.3) -- pinned explicitly per Flutter's
+    // own build warning, rather than relying on Gradle's highest-wins fallback.
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
