@@ -45,15 +45,17 @@ class ContentDatabase extends _$ContentDatabase {
   ContentDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => _expectedContentSchemaVersion;
 }
 
-/// Bumped whenever tool/seed_db/build_content_db.py changes the seed DB's
-/// shape. Compared against the copied-out file's own `PRAGMA user_version`
-/// (set by that same script) so a schema change invalidates the on-device
-/// copy instead of silently keeping stale columns — this file is asset-only
-/// and drift's own schemaVersion/migration machinery doesn't see it, since
-/// the tables were created by the Python builder, not by drift.
+/// Must equal CONTENT_SCHEMA_VERSION in tool/seed_db/build_content_db.py,
+/// which stamps it into the asset as `PRAGMA user_version`. Two readers
+/// depend on that one number: drift (it stores its schema version in
+/// user_version, so schemaVersion above must match or it throws "bumped the
+/// schema version without a migration strategy" on open) and
+/// [_isCurrentVersion], which discards a stale on-device copy of the asset
+/// before drift ever sees it. Bump both constants together; there is no
+/// in-place migration, the content DB is replaced wholesale.
 const _expectedContentSchemaVersion = 2;
 
 LazyDatabase _openConnection() {

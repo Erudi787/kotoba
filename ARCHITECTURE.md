@@ -97,6 +97,17 @@ Don't hand-edit the `.g.dart` files — the next codegen run overwrites them.
   `path_provider_android` and `sqlite3_flutter_libs` both require it, newer than Flutter's
   own default. If you see an NDK version-mismatch warning after a Flutter upgrade, that's
   why.
+- **Spaces in your Windows username break repeat builds** (Flutter 3.32.4). The first
+  build after a clean works; every later one fails with
+  `Failed to create parent directory 'C:\Users\Elwison' ... 'C:\Users\Elwison\ Denampo\...'`.
+  Cause: Flutter writes a Make-style depfile
+  (`build/app/intermediates/flutter/debug/flutter_build.d`) that backslash-escapes the
+  space, and the Gradle plugin mis-parses it on the next run. Workaround: delete
+  `build/app/intermediates/flutter` before building. Real fixes: a project path with no
+  spaces, or a newer Flutter. (Clearing `android/.gradle` also "fixes" it, but only
+  because it nukes the same stale state.)
+- **Phone locked/asleep during `flutter run`** installs fine but the app sits behind the
+  lock screen. Unlock it (Developer options → *Stay awake* helps).
 - **No Android Studio needed.** Command-line tools only (`sdkmanager`, `platform-tools`)
   are enough -- lighter install, same result. `ANDROID_HOME` should point at wherever you
   installed the SDK (conventionally `%LOCALAPPDATA%\Android\Sdk` on Windows).
@@ -120,8 +131,14 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
   - [x] Real review screen — learn walkthrough, flashcard, session-complete, flash+sound
         feedback on rating (`lib/features/review/review_screen.dart`)
   - [x] Android build pipeline verified (SDK/JDK/NDK set up, debug APK builds clean)
-  - [ ] **Not yet run on a physical device or emulator** — this is the actual next step,
-        everything above is "should work" not "confirmed working by using it"
+  - [x] Run on a physical device (itel S665L, Android 12) — 2026-11-10. First real run
+        caught two bugs the test suite couldn't see: a drift schema-version mismatch that
+        crashed on open (tests only used fresh in-memory DBs, never the real asset file)
+        and long kanji glosses clipping in a fixed-height box.
+  - [ ] **Card order/quality** — new words are picked in raw DB id order within a tier, and
+        kana-only words are all tagged N5 if they merely carry a JMdict priority tag, so
+        day-one cards are arbitrary (e.g. `Tシャツ`) rather than core N5 vocab. See
+        `frequency_rank` (currently unused/null) in `content_database.dart`.
   - [ ] No app icon / launch screen polish yet (still the Flutter default)
 - [ ] **Phase 2** — example sentences (Tatoeba), N3 tier expansion.
 - [ ] **Phase 3** — grammar points as reviewable cards.

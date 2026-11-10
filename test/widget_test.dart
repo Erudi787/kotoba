@@ -1,3 +1,5 @@
+import 'dart:ui' show Size;
+
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +48,37 @@ Future<void> _finishLearnFlow(WidgetTester tester) async {
 void main() {
   setUpAll(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+
+  testWidgets('long kanji gloss wraps in full on a phone-width screen', (tester) async {
+    // Found on a real device: 安's gloss list wrapped to a second line that a
+    // fixed 24px box clipped ("peaceful" was cut off).
+    const longMeaning = 'relax, cheap, low, quiet, rested, contented, peaceful';
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final content = ContentDatabase.forTesting(NativeDatabase.memory());
+    final app = AppDatabase.forTesting(NativeDatabase.memory());
+    await content.into(content.kanji).insert(
+          KanjiCompanion.insert(
+            character: '安',
+            meanings: longMeaning,
+            onyomi: 'アン',
+            kunyomi: 'やす.い, やす.まる, やす, やす.らか',
+            jlptLevel: 'N5',
+            components: '',
+          ),
+        );
+
+    await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+
+    final size = tester.getSize(find.text(longMeaning));
+    expect(size.width, lessThanOrEqualTo(360 - 64), reason: 'must respect side padding');
+    expect(size.height, greaterThan(30), reason: 'must wrap to 2+ lines, not clip to one');
   });
 
   testWidgets('new kanji-containing word starts on the learn walkthrough', (tester) async {

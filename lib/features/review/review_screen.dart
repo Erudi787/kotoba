@@ -497,16 +497,32 @@ class _StudyView extends StatelessWidget {
                       style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 10),
-                    SizedBox(
-                      height: 24,
+                    // Kanji glosses/readings can be long (e.g. 安: "relax, cheap,
+                    // low, quiet, rested, contented, peaceful"), so this must wrap
+                    // within the screen, not sit in a fixed one-line box. minHeight
+                    // reserves space so revealing doesn't shove the headword up.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 96),
                       child: revealed
-                          ? Text(item.reading, style: Theme.of(context).textTheme.titleMedium)
-                          : null,
-                    ),
-                    SizedBox(
-                      height: 24,
-                      child: revealed
-                          ? Text(item.meaning, style: Theme.of(context).textTheme.bodyLarge)
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 32),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    item.reading,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    item.meaning,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.bodyLarge,
+                                  ),
+                                ],
+                              ),
+                            )
                           : null,
                     ),
                     if (!revealed) ...[
