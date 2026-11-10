@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/fsrs.dart';
+import '../../core/romaji.dart';
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
 import '../../data/study_session.dart';
@@ -477,6 +478,7 @@ class _StudyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final romaji = toRomaji(item.reading);
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -502,7 +504,7 @@ class _StudyView extends StatelessWidget {
                     // within the screen, not sit in a fixed one-line box. minHeight
                     // reserves space so revealing doesn't shove the headword up.
                     ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 96),
+                      constraints: const BoxConstraints(minHeight: 128),
                       child: revealed
                           ? Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -514,6 +516,16 @@ class _StudyView extends StatelessWidget {
                                     textAlign: TextAlign.center,
                                     style: Theme.of(context).textTheme.titleMedium,
                                   ),
+                                  if (romaji.isNotEmpty && romaji != item.reading) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      romaji,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 6),
                                   Text(
                                     item.meaning,
@@ -533,11 +545,14 @@ class _StudyView extends StatelessWidget {
                 ),
               ),
             ),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 150),
-              child: revealed
-                  ? _RateRow(item: item, onRate: onRate)
-                  : const SizedBox(height: 88, width: double.infinity),
+            // maintainSize keeps the rating row's space reserved before the
+            // reveal, so tapping "Show answer" doesn't shove anything around.
+            Visibility(
+              visible: revealed,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: _RateRow(item: item, onRate: onRate),
             ),
           ],
         ),
@@ -546,49 +561,82 @@ class _StudyView extends StatelessWidget {
   }
 }
 
+/// "tomorrow" / "in 3 days" / "in 2 weeks" -- plain words instead of "3d",
+/// which nothing on screen explained. Intervals here are always >= 1 day
+/// (no sub-day relearning steps, see lib/core/fsrs.dart).
+String describeInterval(Duration d) {
+  final days = d.inDays;
+  if (days <= 1) return 'tomorrow';
+  if (days < 14) return 'in $days days';
+  if (days < 60) return 'in ${(days / 7).round()} weeks';
+  if (days < 365) return 'in ${(days / 30).round()} months';
+  final years = (days / 365).round();
+  return years <= 1 ? 'in 1 year' : 'in $years years';
+}
+
+/// Rating buttons, labelled by what happened in your head rather than by
+/// scheduler jargon. Based on how other SRS apps handle this and where their
+/// users get confused (Anki's Hard-read-as-failure problem especially):
+/// - a prompt so you're judging memory, not scheduling;
+/// - Missed is the only fail (X); the other three are all passes (checks),
+///   so "Struggled" doesn't read as a failure and colour isn't the only cue;
+/// - intervals in plain words, small and muted so they inform but don't
+///   tempt you into pressing Easy just to push a card out.
 class _RateRow extends StatelessWidget {
   final StudyItem item;
   final ValueChanged<Rating> onRate;
 
   const _RateRow({required this.item, required this.onRate});
 
-  static String _formatInterval(Duration d) {
-    if (d.inDays < 1) return '<1d';
-    if (d.inDays < 30) return '${d.inDays}d';
-    if (d.inDays < 365) return '${(d.inDays / 30).round()}mo';
-    return '${(d.inDays / 365).round()}y';
-  }
-
   @override
   Widget build(BuildContext context) {
     final fsrs = Fsrs();
     final now = DateTime.now();
 
-    Widget button(Rating rating, String label, Color color) {
+    Widget button({
+      required Rating rating,
+      required String label,
+      required String hint,
+      required IconData icon,
+      required Color color,
+    }) {
       final preview = fsrs.review(item.state, rating, now: now);
-      final interval = _formatInterval(preview.due.difference(now));
+      final interval = describeInterval(preview.due.difference(now));
       return Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Material(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
+          child: Tooltip(
+            message: hint,
+            child: Material(
+              color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
-              onTap: () => onRate(rating),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Column(
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => onRate(rating),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 20, color: color),
+                        const SizedBox(height: 2),
+                        Text(
+                          label,
+                          style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          interval,
+                          style: TextStyle(
+                            color: color.withValues(alpha: 0.75),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      interval,
-                      style: TextStyle(color: color, fontSize: 10),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -598,13 +646,51 @@ class _RateRow extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          button(Rating.again, 'Again', _againColor),
-          button(Rating.hard, 'Hard', _hardColor),
-          button(Rating.good, 'Good', _goodColor),
-          button(Rating.easy, 'Easy', _easyColor),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              'How well did you remember?',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ),
+          Row(
+            children: [
+              button(
+                rating: Rating.again,
+                label: 'Missed',
+                hint: "You couldn't recall it",
+                icon: Icons.close,
+                color: _againColor,
+              ),
+              button(
+                rating: Rating.hard,
+                label: 'Struggled',
+                hint: 'You got it, but it took real effort',
+                icon: Icons.check,
+                color: _hardColor,
+              ),
+              button(
+                rating: Rating.good,
+                label: 'Got it',
+                hint: 'You recalled it with normal effort',
+                icon: Icons.check,
+                color: _goodColor,
+              ),
+              button(
+                rating: Rating.easy,
+                label: 'Easy',
+                hint: 'You recalled it instantly',
+                icon: Icons.done_all,
+                color: _easyColor,
+              ),
+            ],
+          ),
         ],
       ),
     );

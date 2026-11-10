@@ -76,6 +76,12 @@ void main() {
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
 
+    expect(
+      find.text('an / yasu.i, yasu.maru, yasu, yasu.raka'),
+      findsOneWidget,
+      reason: 'kanji reading list gets a romaji line too, punctuation intact',
+    );
+
     final size = tester.getSize(find.text(longMeaning));
     expect(size.width, lessThanOrEqualTo(360 - 64), reason: 'must respect side padding');
     expect(size.height, greaterThan(30), reason: 'must wrap to 2+ lines, not clip to one');
@@ -101,14 +107,23 @@ void main() {
 
     await _finishLearnFlow(tester);
 
-    expect(find.text('Again'), findsNothing);
+    // The rating row's space is reserved before the reveal (so nothing
+    // shifts), but it must not be visible or tappable until then.
+    expect(find.text('Missed').hitTestable(), findsNothing);
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Again'), findsOneWidget);
-    expect(find.text('Good'), findsOneWidget);
+    // Reading (ひ) is shown with its romaji underneath.
+    expect(find.text('ひ'), findsOneWidget);
+    expect(find.text('hi'), findsOneWidget);
 
-    await tester.tap(find.text('Good'));
+    expect(find.text('How well did you remember?'), findsOneWidget);
+    expect(find.text('Missed').hitTestable(), findsOneWidget);
+    expect(find.text('Struggled').hitTestable(), findsOneWidget);
+    expect(find.text('Got it').hitTestable(), findsOneWidget);
+    expect(find.text('Easy').hitTestable(), findsOneWidget);
+
+    await tester.tap(find.text('Got it'));
     await tester.pumpAndSettle();
 
     // The seeded vocab word (日) and its standalone kanji card (日) are two
@@ -116,7 +131,7 @@ void main() {
     expect(find.text('Show answer'), findsOneWidget);
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Good'));
+    await tester.tap(find.text('Got it'));
     await tester.pumpAndSettle();
 
     expect(find.text('Session done'), findsOneWidget);
