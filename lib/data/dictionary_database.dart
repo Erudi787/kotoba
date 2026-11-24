@@ -1,0 +1,435 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '../core/kana.dart';
+import 'dictionary_models.dart';
+import 'study_session.dart' show KanjiComponent;
+
+/// Must equal DICTIONARY_SCHEMA_VERSION in tool/seed_db/build_dictionary_db.py,
+/// which stamps it into the asset as `PRAGMA user_version`. Bump both together.
+/// There is no in-place migration: a mismatch discards the on-device copy and
+/// inflates the new asset.
+const dictionarySchemaVersion = 1;
+
+enum _PosKind { verb, adjective, noun, other }
+
+const _assetPath = 'assets/seed/dictionary.sqlite.gz';
+const _fileName = 'kotoba_dictionary.sqlite';
+
+/// The offline dictionary: all of JMdict plus all of KANJIDIC2, built offline
+/// by tool/seed_db/build_dictionary_db.py.
+///
+/// It uses the `sqlite3` package directly rather than drift: the file is a
+/// prebuilt read-only asset with FTS5 and WITHOUT ROWID tables, so there is no
+/// schema for drift to own or migrate, and plain prepared statements are the
+/// simplest honest fit. Queries are synchronous and fast (indexed lookups; the
+/// slowest, English word search, is well under 100 ms), so they run on the UI
+/// isolate.
+class DictionaryDatabase {
+  final Database _db;
+  Map<String, String>? _tags;
+
+  DictionaryDatabase._(this._db);
+
+  /// Opens a ready-to-use (already inflated) dictionary file read-only.
+  factory DictionaryDatabase.openFile(String path) =>
+      DictionaryDatabase._(sqlite3.open(path, mode: OpenMode.readOnly));
+
+  /// Opens the on-device dictionary, first inflating it from the bundled
+  /// asset if it's missing or from an older schema. The inflate is a few
+  /// seconds (30 MB -> 73 MB), so call this when the Dictionary is first
+  /// opened rather than at app launch.
+  static Future<DictionaryDatabase> openFromAssets() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File(p.join(dir.path, _fileName));
+
+    if (await file.exists() && !isCurrentVersion(file.path)) {
+      await file.delete();
+    }
+    if (!await file.exists()) {
+      final data = await rootBundle.load(_assetPath);
+      await inflate(
+        Stream.value(Uint8List.sublistView(data)),
+        file,
+      );
+    }
+    return DictionaryDatabase.openFile(file.path);
+  }
+
+  /// Inflates a gzipped dictionary stream to [dest]. Writes a `.part` file and
+  /// renames it into place only when complete, so an interrupted inflate (app
+  /// killed mid-write) can never leave a truncated file that looks current.
+  static Future<void> inflate(Stream<List<int>> gzipped, File dest) async {
+    final part = File('${dest.path}.part');
+    if (await part.exists()) await part.delete();
+    await gzipped.transform(gzip.decoder).pipe(part.openWrite());
+    await part.rename(dest.path);
+  }
+
+  /// True if the SQLite file at [path] carries the current schema version.
+  static bool isCurrentVersion(String path) {
+    try {
+      final db = sqlite3.open(path, mode: OpenMode.readOnly);
+      try {
+        return db.select('PRAGMA user_version').first['user_version'] ==
+            dictionarySchemaVersion;
+      } finally {
+        db.dispose();
+      }
+    } on SqliteException {
+      return false; // unreadable or not a database: treat as stale
+    }
+  }
+
+  void close() => _db.dispose();
+
+  // ---------------------------------------------------------------- tags
+
+  /// code -> human description, e.g. hon -> "honorific or respectful
+  /// (sonkeigo) language".
+  Map<String, String> get tagDescriptions => _tags ??= {
+        for (final r in _db.select('SELECT code, description FROM tag'))
+          r['code'] as String: r['description'] as String,
+      };
+
+  // -------------------------------------------------------------- search
+
+  /// Searches by Japanese (kanji or kana, exact then prefix) or English (exact
+  /// meaning first, then word matches). Within each, common words and more
+  /// frequent ones come first. Empty/whitespace queries return nothing.
+  List<SearchHit> search(String query, {int limit = 30}) {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    return _containsJapanese(q) ? _searchJapanese(q, limit) : _searchEnglish(q, limit);
+  }
+
+  static bool _containsJapanese(String s) => s.runes.any((r) =>
+      (r >= 0x3040 && r <= 0x30FF) || // hiragana, katakana
+      (r >= 0x3400 && r <= 0x4DBF) || // CJK extension A
+      (r >= 0x4E00 && r <= 0x9FFF) || // CJK unified
+      (r >= 0xFF66 && r <= 0xFF9F) || // half-width katakana
+      r == 0x3005); // 々
+
+  static const _hitColumns = '''
+      e.id, e.headword, e.reading, e.common, e.freq_rank,
+      (SELECT glosses FROM sense s WHERE s.entry_id = e.id AND s.idx = 0) AS preview,
+      (SELECT misc FROM sense s WHERE s.entry_id = e.id AND s.idx = 0) AS misc''';
+
+  SearchHit _hit(Row r) => SearchHit(
+        id: r['id'] as int,
+        headword: r['headword'] as String,
+        reading: r['reading'] as String,
+        common: (r['common'] as int) == 1,
+        preview: (r['preview'] as String?) ?? '',
+        tags: splitTags(r['misc'] as String?),
+      );
+
+  List<SearchHit> _searchJapanese(String q, int limit) {
+    // Typing hiragana should find katakana words (てれび -> テレビ) and
+    // vice versa, so search every kana variant of the query.
+    final variants = {q, toHiragana(q), toKatakana(q)};
+    final best = <int, (int, int, SearchHit)>{}; // id -> (exact, freq, hit)
+
+    for (final v in variants) {
+      final rows = _db.select('''
+        SELECT $_hitColumns,
+               MIN(CASE WHEN f.text = ?1 THEN 0 ELSE 1 END) AS exact
+        FROM form f JOIN entry e ON e.id = f.entry_id
+        WHERE f.text >= ?1 AND f.text < ?2
+        GROUP BY e.id
+        ORDER BY exact, e.common DESC, e.freq_rank, length(e.headword)
+        LIMIT ?3''', [v, '$v￿', limit]);
+      for (final r in rows) {
+        final hit = _hit(r);
+        final key = (r['exact'] as int, r['freq_rank'] as int, hit);
+        final prev = best[hit.id];
+        if (prev == null || key.$1 < prev.$1) best[hit.id] = key;
+      }
+    }
+
+    final merged = best.values.toList()
+      ..sort((a, b) {
+        if (a.$1 != b.$1) return a.$1.compareTo(b.$1);
+        if (a.$3.common != b.$3.common) return a.$3.common ? -1 : 1;
+        if (a.$2 != b.$2) return a.$2.compareTo(b.$2);
+        return a.$3.headword.length.compareTo(b.$3.headword.length);
+      });
+    return [for (final m in merged.take(limit)) m.$3];
+  }
+
+  List<SearchHit> _searchEnglish(String q, int limit) {
+    final results = <int, SearchHit>{};
+
+    // 1) Entries with this exact (normalised) meaning, e.g. "eat" finds
+    //    entries whose gloss is "to eat". These are what the user means.
+    final norm = normaliseGloss(q);
+    if (norm.isNotEmpty) {
+      final rows = _db.select('''
+        SELECT $_hitColumns
+        FROM gloss g JOIN entry e ON e.id = g.entry_id
+        WHERE g.norm = ?
+        ORDER BY e.common DESC, e.freq_rank
+        LIMIT ?''', [norm, limit]);
+      for (final r in rows) {
+        final hit = _hit(r);
+        results[hit.id] = hit;
+      }
+    }
+
+    // 2) Then entries that merely mention the word(s): word match, with the
+    //    last word as a prefix so results appear as you type.
+    final match = _ftsQuery(q);
+    if (match != null && results.length < limit) {
+      final rows = _db.select('''
+        SELECT $_hitColumns
+        FROM gloss_fts f JOIN entry e ON e.id = f.rowid
+        WHERE gloss_fts MATCH ?
+        ORDER BY e.common DESC, e.freq_rank
+        LIMIT ?''', [match, limit]);
+      for (final r in rows) {
+        final hit = _hit(r);
+        results.putIfAbsent(hit.id, () => hit);
+      }
+    }
+    return results.values.take(limit).toList();
+  }
+
+  /// "to eat out" -> `to eat out*` (all words, last one a prefix); null when
+  /// there's nothing searchable.
+  static String? _ftsQuery(String q) {
+    final words = RegExp(r'[a-z0-9]+')
+        .allMatches(q.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toList();
+    if (words.isEmpty) return null;
+    // Quote each word (so none can be read as FTS syntax); prefix the last.
+    return [
+      for (var i = 0; i < words.length; i++) '"${words[i]}"${i == words.length - 1 ? '*' : ''}',
+    ].join(' ');
+  }
+
+  /// The same normalisation tool/seed_db/build_dictionary_db.py applies to
+  /// every gloss when indexing: "to eat (a meal)" -> "eat". Lookups only match
+  /// if both sides normalise identically.
+  static String normaliseGloss(String g) {
+    var s = g.replaceAll(RegExp(r'\([^)]*\)'), '').trim().toLowerCase();
+    s = s.replaceFirst(RegExp(r'^(to|a|an|the) '), '');
+    return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  // --------------------------------------------------------------- entry
+
+  /// A full entry (all forms and senses), or null for an unknown id.
+  DictionaryEntry? entry(int id) {
+    final head = _db.select(
+      'SELECT id, headword, reading, common FROM entry WHERE id = ?',
+      [id],
+    );
+    if (head.isEmpty) return null;
+    final h = head.first;
+
+    final forms = [
+      for (final r in _db.select(
+        'SELECT text, kind, common, info FROM form WHERE entry_id = ? ORDER BY kind, common DESC, text',
+        [id],
+      ))
+        EntryForm(
+          text: r['text'] as String,
+          isKanji: (r['kind'] as int) == 0,
+          common: (r['common'] as int) == 1,
+          info: splitTags(r['info'] as String?),
+        ),
+    ];
+
+    final seeAlso = <int, List<String>>{};
+    final antonyms = <int, List<String>>{};
+    for (final r in _db.select(
+      'SELECT sense_idx, kind, target FROM xref WHERE entry_id = ? ORDER BY sense_idx, target',
+      [id],
+    )) {
+      final into = r['kind'] == 'ant' ? antonyms : seeAlso;
+      (into[r['sense_idx'] as int] ??= []).add(r['target'] as String);
+    }
+
+    final senses = [
+      for (final r in _db.select(
+        'SELECT idx, pos, misc, field, dial, note, only_forms, glosses FROM sense WHERE entry_id = ? ORDER BY idx',
+        [id],
+      ))
+        EntrySense(
+          index: r['idx'] as int,
+          pos: splitTags(r['pos'] as String?),
+          misc: splitTags(r['misc'] as String?),
+          field: splitTags(r['field'] as String?),
+          dialect: splitTags(r['dial'] as String?),
+          note: r['note'] as String,
+          onlyForms: splitTags(r['only_forms'] as String?),
+          glosses: (r['glosses'] as String).split('; '),
+          seeAlso: seeAlso[r['idx'] as int] ?? const [],
+          antonyms: antonyms[r['idx'] as int] ?? const [],
+        ),
+    ];
+
+    return DictionaryEntry(
+      id: id,
+      headword: h['headword'] as String,
+      reading: h['reading'] as String,
+      common: (h['common'] as int) == 1,
+      forms: forms,
+      senses: senses,
+    );
+  }
+
+  // -------------------------------------------------------- alternatives
+
+  /// "Other ways to say it": other entries that share a meaning with [entry],
+  /// each classified by register using the tags of the *sense that shares the
+  /// meaning* (頂く is humble for "to eat", though its other senses, "to
+  /// receive", say nothing of the sort). Returned in display order: neutral,
+  /// polite, honorific, humble, formal, casual, slang, rude; at most
+  /// [perRegister] per register, common words first. Archaic words are left
+  /// out unless [includeArchaic].
+  ///
+  /// This is derived from JMdict's own tags, so it's only as good as they are:
+  /// it can include the odd loosely-related word (認める for "to eat").
+  List<Alternative> alternativesFor(
+    DictionaryEntry entry, {
+    bool includeArchaic = false,
+    int perRegister = 5,
+  }) {
+    // The meanings this entry is mainly about: its main sense's first two
+    // glosses and the next sense's first. Going further down pulls in loosely
+    // related words (美しい's third gloss, "lovely", matches 結構, 憎い, ...).
+    final targets = <String>{};
+    for (var i = 0; i < entry.senses.length && i < 2; i++) {
+      for (final g in entry.senses[i].glosses.take(i == 0 ? 2 : 1)) {
+        final n = normaliseGloss(g);
+        if (n.isNotEmpty) targets.add(n);
+      }
+    }
+    if (targets.isEmpty) return const [];
+
+    // The gloss index drops a leading "to", so the verb "to die" and the noun
+    // "die" (dice) look identical. For verbs and adjectives, only accept
+    // alternatives of the same kind.
+    final targetKind = _posKind(entry.senses.first.pos);
+    final mustMatchKind = targetKind == _PosKind.verb || targetKind == _PosKind.adjective;
+
+    final candidates = _db.select('''
+      SELECT e.id, e.headword, e.reading, e.common, e.freq_rank
+      FROM gloss g JOIN entry e ON e.id = g.entry_id
+      WHERE g.norm IN (${List.filled(targets.length, '?').join(',')}) AND e.id != ?
+      GROUP BY e.id
+      ORDER BY e.common DESC, e.freq_rank
+      LIMIT 150''', [...targets, entry.id]);
+
+    final perRegisterCount = <Register, int>{};
+    final out = <(int, Alternative)>[]; // (freq_rank, alt)
+    for (final c in candidates) {
+      final id = c['id'] as int;
+
+      // Classify by the first sense that actually shares the meaning.
+      String? shared;
+      List<String> tags = const [];
+      for (final s in _db.select(
+        'SELECT pos, misc, glosses FROM sense WHERE entry_id = ? ORDER BY idx',
+        [id],
+      )) {
+        final match = (s['glosses'] as String)
+            .split('; ')
+            .firstWhere((g) => targets.contains(normaliseGloss(g)), orElse: () => '');
+        if (match.isEmpty) continue;
+        if (mustMatchKind && _posKind(splitTags(s['pos'] as String?)) != targetKind) continue;
+        shared = match;
+        tags = splitTags(s['misc'] as String?);
+        break;
+      }
+      if (shared == null) continue;
+
+      final register = Register.classify(tags);
+      if (register == Register.archaic && !includeArchaic) continue;
+      final n = perRegisterCount[register] = (perRegisterCount[register] ?? 0) + 1;
+      if (n > perRegister) continue;
+
+      out.add((
+        c['freq_rank'] as int,
+        Alternative(
+          id: id,
+          headword: c['headword'] as String,
+          reading: c['reading'] as String,
+          common: (c['common'] as int) == 1,
+          register: register,
+          tags: tags,
+          sharedGloss: shared,
+        ),
+      ));
+    }
+
+    out.sort((a, b) {
+      final byRegister = a.$2.register.index.compareTo(b.$2.register.index);
+      if (byRegister != 0) return byRegister;
+      if (a.$2.common != b.$2.common) return a.$2.common ? -1 : 1;
+      return a.$1.compareTo(b.$1);
+    });
+    return [for (final o in out) o.$2];
+  }
+
+  /// Coarse part-of-speech kind from JMdict codes (v1, v5r, vs-i, adj-i, adj-na,
+  /// n, n-suf, exp, int, ...). Anything that isn't clearly a verb, adjective or
+  /// noun is `other`.
+  static _PosKind _posKind(List<String> pos) {
+    if (pos.any((p) => p.startsWith('v'))) return _PosKind.verb;
+    if (pos.any((p) => p.startsWith('adj'))) return _PosKind.adjective;
+    if (pos.any((p) => p == 'n' || p.startsWith('n-'))) return _PosKind.noun;
+    return _PosKind.other;
+  }
+
+  // --------------------------------------------------------------- kanji
+
+  /// A single kanji's details, or null if KANJIDIC2 doesn't list it.
+  KanjiDetail? kanji(String character) {
+    final rows = _db.select(
+      'SELECT character, meanings, onyomi, kunyomi, grade, strokes, freq, components '
+      'FROM kanji_info WHERE character = ?',
+      [character],
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    final components = r['components'] as String;
+    return KanjiDetail(
+      character: r['character'] as String,
+      meanings: r['meanings'] as String,
+      onyomi: r['onyomi'] as String,
+      kunyomi: r['kunyomi'] as String,
+      grade: r['grade'] as int?,
+      strokes: r['strokes'] as int?,
+      frequency: r['freq'] as int?,
+      components: components.isEmpty
+          ? const []
+          : [
+              for (final e in jsonDecode(components) as List<dynamic>)
+                KanjiComponent.fromJson(e as Map<String, dynamic>),
+            ],
+    );
+  }
+
+  /// Words written with [character], most common first. This scans every
+  /// written form (SQLite can't index "contains"), so call it for a kanji
+  /// page, not as you type.
+  List<SearchHit> wordsWithKanji(String character, {int limit = 20}) {
+    final rows = _db.select('''
+      SELECT $_hitColumns
+      FROM form f JOIN entry e ON e.id = f.entry_id
+      WHERE f.kind = 0 AND instr(f.text, ?) > 0
+      GROUP BY e.id
+      ORDER BY e.common DESC, e.freq_rank, length(e.headword)
+      LIMIT ?''', [character, limit]);
+    return [for (final r in rows) _hit(r)];
+  }
+}

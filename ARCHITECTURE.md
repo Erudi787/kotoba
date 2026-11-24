@@ -159,12 +159,29 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         114 / 50 before moving to WITHOUT ROWID tables and a contentless FTS5 index).
         Verified: lookup by kanji/reading, English word search, and register-tagged
         alternatives (食べる -> 召し上がる hon, 頂く hum, 食う male/col, 食らう vulg).
-  - [ ] Dictionary **Dart side** (next; the app does not use the file yet, `pubspec.yaml`
-        doesn't list it): `DictionaryDatabase` (drift or raw sqlite3), inflate the .gz on
-        first run, schema-version check (`DICTIONARY_SCHEMA_VERSION` = 1, same pattern as
-        content.sqlite), tests against the real file. Notes for ranking: English FTS
-        results need "exact normalised gloss first, then word match" (plain `eat*` puts
-        3時 and 過ぎ first); alternatives include some noise (認める for "to eat").
+  - [x] Dictionary **Dart data layer** (`lib/data/dictionary_database.dart` +
+        `dictionary_models.dart`): raw `sqlite3` (not drift: it's a prebuilt read-only
+        asset with FTS5), inflates the .gz on first run via a `.part` file + rename, same
+        schema-version discard pattern as content.sqlite (`dictionarySchemaVersion` = 1).
+        `search()` (Japanese exact-then-prefix incl. hiragana<->katakana variants; English
+        exact meaning first, then FTS word match, last word as prefix; 0-27 ms),
+        `entry()` (forms, senses, tags, cross-refs, usage notes), `tagDescriptions`.
+        Tested against the real shipped file (`test/dictionary_database_test.dart`).
+        **Not yet wired into the app**: `pubspec.yaml` doesn't list the asset and nothing
+        calls it, so it adds nothing to the APK until the UI step.
+  - [ ] Ranking tweaks, best done with the real UI in front of us: "eat" puts 喫する just
+        ahead of 食べる; "beautiful" puts シャン ahead of 綺麗 (a single-gloss loanword
+        beats a more useful word). Also: no romaji input yet (typing `taberu`).
+  - [x] `alternativesFor(entry)`: "other ways to say it", each classified by the tags of
+        the *sense that shares the meaning* (頂く is humble for "to eat"), grouped
+        Everyday / Polite / Honorific / Humble / Formal / Casual / Slang / Rude, archaic
+        hidden, max 5 per register. Verbs/adjectives only match the same part of speech
+        (so 死ぬ doesn't pull in 賽 "die"). Also `kanji(char)` (all 13k kanji, with
+        components + readings) and `wordsWithKanji(char)`. Derived from JMdict's own tags,
+        so the odd loose match remains (認める for "to eat").
+  - [ ] Dictionary UI (next): wire the asset into `pubspec.yaml`, a loading state for the
+        first-run inflate, bottom-nav Dictionary tab, search screen, entry page (with the
+        register-grouped alternatives), kanji page, recent lookups.
   - [ ] Dictionary UI: bottom-nav tab; search Japanese or English; entry page with meanings,
         "other ways to say it" grouped by register, usage notes; kanji pages; recent lookups.
   - [ ] Example sentences from Tatoeba (CC BY; needs an attribution screen).
