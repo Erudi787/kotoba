@@ -167,9 +167,7 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         exact meaning first, then FTS word match, last word as prefix; 0-27 ms),
         `entry()` (forms, senses, tags, cross-refs, usage notes), `tagDescriptions`.
         Tested against the real shipped file (`test/dictionary_database_test.dart`).
-        **Not yet wired into the app**: `pubspec.yaml` doesn't list the asset and nothing
-        calls it, so it adds nothing to the APK until the UI step.
-  - [ ] Ranking tweaks, best done with the real UI in front of us: "eat" puts 喫する just
+  - [ ] Ranking tweaks, now that the real UI exists to judge by: "eat" puts 喫する just
         ahead of 食べる; "beautiful" puts シャン ahead of 綺麗 (a single-gloss loanword
         beats a more useful word). Also: no romaji input yet (typing `taberu`).
   - [x] `alternativesFor(entry)`: "other ways to say it", each classified by the tags of
@@ -179,11 +177,16 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         (so 死ぬ doesn't pull in 賽 "die"). Also `kanji(char)` (all 13k kanji, with
         components + readings) and `wordsWithKanji(char)`. Derived from JMdict's own tags,
         so the odd loose match remains (認める for "to eat").
-  - [ ] Dictionary UI (next): wire the asset into `pubspec.yaml`, a loading state for the
-        first-run inflate, bottom-nav Dictionary tab, search screen, entry page (with the
-        register-grouped alternatives), kanji page, recent lookups.
-  - [ ] Dictionary UI: bottom-nav tab; search Japanese or English; entry page with meanings,
-        "other ways to say it" grouped by register, usage notes; kanji pages; recent lookups.
+  - [x] Dictionary **UI** (`lib/features/dictionary/`, `lib/features/shell/app_shell.dart`):
+        Home | Dictionary bottom nav (the dictionary opens only on first visit; ~5-6 s to
+        inflate on the test phone, then instant), search screen with loading/error/retry
+        states and register pills on results, entry page (readings + romaji, numbered
+        senses with part of speech and usage tags, notes, see-also, tappable kanji, and
+        "Other ways to say it" grouped by register with tap-through), kanji page (readings
+        + romaji, strokes/grade/frequency, tappable components, words using it). Release
+        APK is now 38.6 MB (was 9.5). Tested at 360dp / 2x text against the real dictionary
+        (`test/dictionary_screen_test.dart`) and checked on the phone.
+  - [ ] Recent lookups (a short history under the search box).
   - [ ] Example sentences from Tatoeba (CC BY; needs an attribution screen).
   - [ ] "Add to my study list" from any dictionary entry.
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
