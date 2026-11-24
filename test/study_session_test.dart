@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -198,6 +198,37 @@ void main() {
 
       final s = await session.todaySummary(cap: 15, now: now);
       expect(s.newCount, 2);
+    });
+
+    test('totalCards counts what has been started; nextDue is the earliest future date', () async {
+      await seedVocab('語', 'ご', 'word');
+      await seedKanji('日');
+      await dueCard(1); // due long ago: counts as due, not as "next"
+      await app.into(app.reviewCards).insert(
+            ReviewCardsCompanion.insert(
+              contentType: 'kanji',
+              contentId: 1,
+              due: Value(DateTime(2026, 6, 20)),
+            ),
+          );
+      await app.into(app.reviewCards).insert(
+            ReviewCardsCompanion.insert(
+              contentType: 'kanji',
+              contentId: 2,
+              due: Value(DateTime(2026, 7, 1)),
+            ),
+          );
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.totalCards, 3);
+      expect(s.dueCount, 1);
+      expect(s.nextDue, DateTime(2026, 6, 20));
+    });
+
+    test('nextDue is null when nothing is scheduled ahead', () async {
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.nextDue, isNull);
+      expect(s.totalCards, 0);
     });
 
     test('nothing due and nothing left to introduce is empty', () async {

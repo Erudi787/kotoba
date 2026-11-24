@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kotoba/data/app_database.dart';
 import 'package:kotoba/data/content_database.dart';
+import 'package:kotoba/features/home/home_screen.dart';
 import 'package:kotoba/main.dart';
 
 void main() {
@@ -46,6 +47,69 @@ void main() {
     await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
     await tester.pumpAndSettle();
   }
+
+  group('nextReviewLabel', () {
+    final now = DateTime(2026, 6, 15, 23, 50);
+
+    test('cards due right now beat everything', () {
+      expect(nextReviewLabel(dueNow: 3, nextDue: DateTime(2026, 6, 20), now: now), 'now');
+    });
+
+    test('nothing scheduled is a dash', () {
+      expect(nextReviewLabel(dueNow: 0, nextDue: null, now: now), '—');
+    });
+
+    test('later the same calendar day is "later today"', () {
+      expect(
+        nextReviewLabel(dueNow: 0, nextDue: DateTime(2026, 6, 15, 23, 55), now: now),
+        'later today',
+      );
+    });
+
+    test('compares calendar days, so 40 minutes past midnight is already "tomorrow"', () {
+      expect(
+        nextReviewLabel(dueNow: 0, nextDue: DateTime(2026, 6, 16, 0, 30), now: now),
+        'tomorrow',
+      );
+    });
+
+    test('further out reads as days / weeks', () {
+      expect(nextReviewLabel(dueNow: 0, nextDue: DateTime(2026, 6, 18, 9), now: now), 'in 3 days');
+      expect(nextReviewLabel(dueNow: 0, nextDue: DateTime(2026, 6, 29, 9), now: now), 'in 2 weeks');
+    });
+  });
+
+  testWidgets('the Today strip is always on Home, reflecting the deck', (tester) async {
+    await seedContent();
+    // Noon, three calendar days out: "in 3 days" whatever time the test runs
+    // (a plain now + 3 days can land on day 4 near midnight).
+    final t = DateTime.now();
+    final cardId = await app.into(app.reviewCards).insert(
+          ReviewCardsCompanion.insert(
+            contentType: 'vocab',
+            contentId: 1,
+            due: Value(DateTime(t.year, t.month, t.day + 3, 12)),
+          ),
+        );
+    await app.into(app.reviewLogs).insert(
+          ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0),
+        );
+    await openHome(tester);
+
+    expect(find.text('Reviewed today'), findsOneWidget);
+    expect(find.text('In your deck'), findsOneWidget);
+    expect(find.text('Next review'), findsOneWidget);
+    expect(find.text('in 3 days'), findsOneWidget);
+  });
+
+  testWidgets('an empty app still shows the strip with calm placeholders', (tester) async {
+    await openHome(tester);
+
+    expect(find.text('Reviewed today'), findsOneWidget);
+    expect(find.text('In your deck'), findsOneWidget);
+    expect(find.text('Next review'), findsOneWidget);
+    expect(find.text('—'), findsOneWidget);
+  });
 
   testWidgets('opens on Home with what is new today and one Start button', (tester) async {
     await seedContent();

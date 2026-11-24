@@ -415,10 +415,20 @@ class StudySession {
     final room = cap - (dueCount < cap ? dueCount : cap);
     final newCount = availableNew < room ? availableNew : room;
 
+    // When the next review comes up (earliest due date still in the future).
+    final earliest = app.reviewCards.due.min();
+    final nextDue = await (app.selectOnly(app.reviewCards)
+          ..addColumns([earliest])
+          ..where(app.reviewCards.due.isBiggerThanValue(t)))
+        .map((r) => r.read(earliest))
+        .getSingle();
+
     return TodaySummary(
       dueCount: dueCount,
       newCount: newCount < 0 ? 0 : newCount,
       reviewedToday: reviewedToday,
+      totalCards: reviewedVocab + reviewedKanji,
+      nextDue: nextDue,
       streak: await streak(now: t),
     );
   }
@@ -439,12 +449,20 @@ class TodaySummary {
   final int dueCount;
   final int newCount;
   final int reviewedToday;
+
+  /// Cards you've started learning (everything with a review state).
+  final int totalCards;
+
+  /// The earliest due date that's still in the future, or null if none.
+  final DateTime? nextDue;
   final StreakInfo streak;
 
   const TodaySummary({
     required this.dueCount,
     required this.newCount,
     required this.reviewedToday,
+    required this.totalCards,
+    required this.nextDue,
     required this.streak,
   });
 

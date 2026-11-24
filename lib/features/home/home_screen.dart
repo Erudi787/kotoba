@@ -62,9 +62,89 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: _TodayCard(summary: summary, onStart: _startSession),
                       ),
                     ),
+                    _TodayStrip(summary: summary),
                   ],
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// When the next review comes up, in words: "now" if cards are due, else
+/// "later today" / "tomorrow" / "in 3 days", or "—" with nothing scheduled.
+/// Compared by calendar day, since a card due 3 hours from now is still
+/// "today", not "tomorrow".
+String nextReviewLabel({
+  required int dueNow,
+  required DateTime? nextDue,
+  required DateTime now,
+}) {
+  if (dueNow > 0) return 'now';
+  if (nextDue == null) return '—';
+  final today = DateTime(now.year, now.month, now.day);
+  final dueDay = DateTime(nextDue.year, nextDue.month, nextDue.day);
+  final days = dueDay.difference(today).inDays;
+  if (days <= 0) return 'later today';
+  return describeInterval(Duration(days: days));
+}
+
+/// A calm at-a-glance strip that's always on Home, whatever state the day is
+/// in, so the screen reads as a home rather than a status message. Plain
+/// facts only: no scores, levels or targets.
+class _TodayStrip extends StatelessWidget {
+  final TodaySummary summary;
+
+  const _TodayStrip({required this.summary});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final next = nextReviewLabel(
+      dueNow: summary.dueCount,
+      nextDue: summary.nextDue,
+      now: DateTime.now(),
+    );
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+        child: Row(
+          children: [
+            _Fact(value: '${summary.reviewedToday}', label: 'Reviewed today'),
+            _Fact(value: '${summary.totalCards}', label: 'In your deck'),
+            _Fact(value: next, label: 'Next review'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Fact extends StatelessWidget {
+  final String value;
+  final String label;
+
+  const _Fact({required this.value, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Column(
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value, style: theme.textTheme.titleMedium),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
       ),
     );
   }
