@@ -153,9 +153,18 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
       adds screens):
   - [x] Home screen: opens here; today's due/new counts, streak, one Start button, and a
         quiet "Study a bit more" after you've studied (the session cap stays a soft hard-stop).
-  - [ ] Dictionary data: full JMdict (all ~218k entries incl. register tags: honorific,
-        humble, polite, colloquial, slang, ..., usage notes, cross-references) + all of
-        KANJIDIC2, in a separate `dictionary.sqlite` with a search index.
+  - [x] Dictionary data **builder** (`tool/seed_db/build_dictionary_db.py`): full JMdict
+        (218k entries, register tags, usage notes, cross-refs) + all 13k KANJIDIC2 kanji,
+        written to `assets/seed/dictionary.sqlite.gz` (73 MB raw / **30 MB gz**; was
+        114 / 50 before moving to WITHOUT ROWID tables and a contentless FTS5 index).
+        Verified: lookup by kanji/reading, English word search, and register-tagged
+        alternatives (食べる -> 召し上がる hon, 頂く hum, 食う male/col, 食らう vulg).
+  - [ ] Dictionary **Dart side** (next; the app does not use the file yet, `pubspec.yaml`
+        doesn't list it): `DictionaryDatabase` (drift or raw sqlite3), inflate the .gz on
+        first run, schema-version check (`DICTIONARY_SCHEMA_VERSION` = 1, same pattern as
+        content.sqlite), tests against the real file. Notes for ranking: English FTS
+        results need "exact normalised gloss first, then word match" (plain `eat*` puts
+        3時 and 過ぎ first); alternatives include some noise (認める for "to eat").
   - [ ] Dictionary UI: bottom-nav tab; search Japanese or English; entry page with meanings,
         "other ways to say it" grouped by register, usage notes; kanji pages; recent lookups.
   - [ ] Example sentences from Tatoeba (CC BY; needs an attribution screen).
