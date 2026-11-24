@@ -35,6 +35,14 @@ Future<(ContentDatabase, AppDatabase)> _seededDatabases() async {
   return (content, app);
 }
 
+/// The app opens on Home; launch it and tap through to the review session.
+Future<void> _startSession(WidgetTester tester, ContentDatabase content, AppDatabase app) async {
+  await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text("Start today's session"));
+  await tester.pumpAndSettle();
+}
+
 /// The seeded word's learn walkthrough is 2 steps (word, then its one
 /// kanji) -- taps "Next" until "Start reviewing" appears, then taps that.
 Future<void> _finishLearnFlow(WidgetTester tester) async {
@@ -77,8 +85,7 @@ void main() {
           ),
         );
 
-    await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
-    await tester.pumpAndSettle();
+    await _startSession(tester, content, app);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
 
@@ -119,8 +126,7 @@ void main() {
             ),
           );
 
-      await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
-      await tester.pumpAndSettle();
+      await _startSession(tester, content, app);
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
     }
@@ -198,8 +204,7 @@ void main() {
           ),
         );
 
-    await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
-    await tester.pumpAndSettle();
+    await _startSession(tester, content, app);
     await tester.tap(find.text('Show answer'));
     await tester.pumpAndSettle();
 
@@ -216,8 +221,7 @@ void main() {
 
   testWidgets('new kanji-containing word starts on the learn walkthrough', (tester) async {
     final (content, app) = await _seededDatabases();
-    await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
-    await tester.pumpAndSettle();
+    await _startSession(tester, content, app);
 
     expect(find.text('New word'), findsOneWidget);
     expect(find.text('日'), findsWidgets);
@@ -239,8 +243,7 @@ void main() {
 
   testWidgets('revealing a card shows rating buttons, rating advances the queue', (tester) async {
     final (content, app) = await _seededDatabases();
-    await tester.pumpWidget(KotobaApp(contentDb: content, appDb: app));
-    await tester.pumpAndSettle();
+    await _startSession(tester, content, app);
 
     await _finishLearnFlow(tester);
 

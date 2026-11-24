@@ -154,6 +154,74 @@ void main() {
     expect(kanaWord.kanjiBreakdown, isEmpty);
   });
 
+  group('todaySummary', () {
+    final now = DateTime(2026, 6, 15, 12);
+
+    Future<void> dueCard(int id) => app.into(app.reviewCards).insert(
+          ReviewCardsCompanion.insert(
+            contentType: 'vocab',
+            contentId: id,
+            due: Value(DateTime(2026, 6, 1)),
+          ),
+        );
+
+    test('new cards fill whatever room the due cards leave in the session', () async {
+      for (var i = 0; i < 30; i++) {
+        await seedVocab('語$i', 'ご$i', 'word $i', rank: i + 1);
+      }
+      for (var id = 1; id <= 3; id++) {
+        await dueCard(id);
+      }
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.dueCount, 3);
+      expect(s.newCount, 12, reason: '15-card session minus 3 due');
+      expect(s.isEmpty, isFalse);
+    });
+
+    test('a due backlog bigger than the cap leaves no room for new cards', () async {
+      for (var i = 0; i < 40; i++) {
+        await seedVocab('語$i', 'ご$i', 'word $i', rank: i + 1);
+      }
+      for (var id = 1; id <= 20; id++) {
+        await dueCard(id);
+      }
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.dueCount, 20, reason: 'the real due count, not capped');
+      expect(s.newCount, 0);
+    });
+
+    test('new cards are limited by what is actually left to introduce', () async {
+      await seedVocab('語', 'ご', 'word');
+      await seedKanji('日');
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.newCount, 2);
+    });
+
+    test('nothing due and nothing left to introduce is empty', () async {
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.isEmpty, isTrue);
+    });
+
+    test("reviewedToday counts today's reviews only", () async {
+      final cardId = await app.into(app.reviewCards).insert(
+            ReviewCardsCompanion.insert(contentType: 'vocab', contentId: 1),
+          );
+      Future<void> logAt(DateTime t) => app.into(app.reviewLogs).insert(
+            ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0)
+                .copyWith(reviewedAt: Value(t)),
+          );
+      await logAt(DateTime(2026, 6, 14, 23, 59)); // yesterday
+      await logAt(DateTime(2026, 6, 15, 0, 1)); // today
+      await logAt(DateTime(2026, 6, 15, 9)); // today
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.reviewedToday, 2);
+    });
+  });
+
   test('streak counts consecutive active days and does not reset on a gap', () async {
     Future<void> logOn(DateTime day) async {
       final cardId = await app.into(app.reviewCards).insert(

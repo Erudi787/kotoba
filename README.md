@@ -45,7 +45,11 @@ gamification beyond soft streaks, multi-deck management, cloud sync.
    persistence. Ship when usable daily. — **built, Android build
    pipeline verified, not yet run on an actual device** (see
    [ARCHITECTURE.md](ARCHITECTURE.md) for the detailed checklist).
-2. Example sentences (Tatoeba), N3 tier expansion.
+1.5. Home screen (done) and an offline dictionary: look up words, kanji and
+   phrases, see register (formal / casual / slang) and alternatives, example
+   sentences (Tatoeba), and add words to your study list. See
+   [ARCHITECTURE.md](ARCHITECTURE.md) for the checklist.
+2. N3 tier expansion.
 3. Grammar points as reviewable cards (same engine, new content type).
 4. Listening cards, optional cloud sync.
 

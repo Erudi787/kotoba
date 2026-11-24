@@ -386,6 +386,70 @@ class StudySession {
     final today = DateTime(t.year, t.month, t.day);
     return StreakInfo(count: count, activeToday: sortedDays.first == today);
   }
+
+  /// What the Home screen shows without building a whole session: how many
+  /// cards are due, how many new ones the next session would add, how many
+  /// reviews already happened today, and the streak.
+  Future<TodaySummary> todaySummary({int cap = 15, DateTime? now}) async {
+    final t = now ?? DateTime.now();
+
+    final dueCount = await _count(
+      app,
+      app.reviewCards,
+      app.reviewCards.due.isSmallerOrEqualValue(t),
+    );
+    final startOfToday = DateTime(t.year, t.month, t.day);
+    final reviewedToday = await _count(
+      app,
+      app.reviewLogs,
+      app.reviewLogs.reviewedAt.isBiggerOrEqualValue(startOfToday),
+    );
+
+    // A session is due cards first, then new ones to fill the cap.
+    final reviewedVocab = (await _reviewedIds('vocab')).length;
+    final reviewedKanji = (await _reviewedIds('kanji')).length;
+    final availableNew = await _count(content, content.vocab, null) +
+        await _count(content, content.kanji, null) -
+        reviewedVocab -
+        reviewedKanji;
+    final room = cap - (dueCount < cap ? dueCount : cap);
+    final newCount = availableNew < room ? availableNew : room;
+
+    return TodaySummary(
+      dueCount: dueCount,
+      newCount: newCount < 0 ? 0 : newCount,
+      reviewedToday: reviewedToday,
+      streak: await streak(now: t),
+    );
+  }
+
+  Future<int> _count<T extends HasResultSet, D>(
+    GeneratedDatabase db,
+    ResultSetImplementation<T, D> table,
+    Expression<bool>? where,
+  ) async {
+    final c = countAll();
+    final query = db.selectOnly(table)..addColumns([c]);
+    if (where != null) query.where(where);
+    return (await query.map((r) => r.read(c)!).getSingle());
+  }
+}
+
+class TodaySummary {
+  final int dueCount;
+  final int newCount;
+  final int reviewedToday;
+  final StreakInfo streak;
+
+  const TodaySummary({
+    required this.dueCount,
+    required this.newCount,
+    required this.reviewedToday,
+    required this.streak,
+  });
+
+  /// Nothing to review and nothing new to introduce.
+  bool get isEmpty => dueCount == 0 && newCount == 0;
 }
 
 class StreakInfo {

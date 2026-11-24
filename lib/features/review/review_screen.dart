@@ -204,7 +204,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
       case _Phase.loading:
         content = const Scaffold(body: Center(child: CircularProgressIndicator()));
       case _Phase.complete:
-        content = _CompleteView(again: _againCount, ok: _okCount, streak: _streak);
+        content = _CompleteView(
+          again: _againCount,
+          ok: _okCount,
+          streak: _streak,
+          onDone: () => Navigator.of(context).maybePop(),
+        );
       case _Phase.learning:
         final totalSteps = 1 + _current.kanjiBreakdown.length;
         content = _LearnView(
@@ -866,8 +871,14 @@ class _CompleteView extends StatelessWidget {
   final int again;
   final int ok;
   final StreakInfo streak;
+  final VoidCallback onDone;
 
-  const _CompleteView({required this.again, required this.ok, required this.streak});
+  const _CompleteView({
+    required this.again,
+    required this.ok,
+    required this.streak,
+    required this.onDone,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -892,13 +903,15 @@ class _CompleteView extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _Stat(value: '$again', label: 'Again'),
+                _Stat(value: '$again', label: 'Missed'),
                 const SizedBox(width: 28),
-                _Stat(value: '$ok', label: 'Good+'),
+                _Stat(value: '$ok', label: 'Remembered'),
                 const SizedBox(width: 28),
                 _Stat(value: '${streak.count}', label: 'Day streak'),
               ],
             ),
+            const SizedBox(height: 32),
+            FilledButton(onPressed: onDone, child: const Text('Done')),
           ],
         ),
       ),

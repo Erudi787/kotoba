@@ -19,13 +19,16 @@ kotoba/
 │   │   ├── app_database.g.dart        # generated
 │   │   └── study_session.dart     # session builder + FSRS grading + streak calc
 │   └── features/
+│       ├── home/
+│       │   └── home_screen.dart   # where the app opens: today's counts, streak, Start button
 │       └── review/
-│           └── review_screen.dart # the actual screen: learn flow, flashcard, session-complete
+│           └── review_screen.dart # the session: learn flow, flashcard, session-complete
 │
 ├── test/
 │   ├── fsrs_test.dart              # FSRS math cross-checked against py-fsrs reference values
-│   ├── study_session_test.dart    # session-building/grading/streak logic, real in-memory sqlite
-│   └── widget_test.dart           # end-to-end: pumps the real widget tree through a review
+│   ├── study_session_test.dart    # session-building/grading/streak/summary, real in-memory sqlite
+│   ├── home_screen_test.dart      # Home states + the Home -> session -> Done -> Home loop
+│   └── widget_test.dart           # the session screens at phone width (walkthrough, modal, rating)
 │
 ├── tool/seed_db/
 │   ├── build_content_db.py        # builds content.sqlite from JMdict + KANJIDIC2 + KRADFILE-U
@@ -146,7 +149,18 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
   - [x] Release build installed on the phone (2026-11-24), over the debug build in place.
   - [ ] Use it daily for a week before starting Phase 2.
   - [ ] No app icon / launch screen polish yet (still the Flutter default)
-- [ ] **Phase 2** — example sentences (Tatoeba), N3 tier expansion.
+- [ ] **Phase 1.5 — Home + offline dictionary** (in progress; do before UI polish, since it
+      adds screens):
+  - [x] Home screen: opens here; today's due/new counts, streak, one Start button, and a
+        quiet "Study a bit more" after you've studied (the session cap stays a soft hard-stop).
+  - [ ] Dictionary data: full JMdict (all ~218k entries incl. register tags: honorific,
+        humble, polite, colloquial, slang, ..., usage notes, cross-references) + all of
+        KANJIDIC2, in a separate `dictionary.sqlite` with a search index.
+  - [ ] Dictionary UI: bottom-nav tab; search Japanese or English; entry page with meanings,
+        "other ways to say it" grouped by register, usage notes; kanji pages; recent lookups.
+  - [ ] Example sentences from Tatoeba (CC BY; needs an attribution screen).
+  - [ ] "Add to my study list" from any dictionary entry.
+- [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.
 - [ ] **Phase 4** — listening cards, optional cloud sync.
 
