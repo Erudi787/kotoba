@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kotoba/data/content_database.dart';
+import 'package:kotoba/data/study_session.dart';
 
 /// The other tests use fresh in-memory databases, which drift creates itself
 /// (user_version 0 -> onCreate). The shipped asset is different: it is built
@@ -41,11 +42,29 @@ void main() {
     expect(kanji, isNotEmpty);
   });
 
-  test('shipped asset carries the kanji components column with real data', () async {
+  test('shipped asset carries parseable components with readings', () async {
     final kanji = await db.select(db.kanji).get();
 
-    final ming = kanji.firstWhere((k) => k.character == '明');
-    expect(ming.components, contains('日'));
-    expect(ming.components, contains('月'));
+    final ming = KanjiFact.fromRow(kanji.firstWhere((k) => k.character == '明'));
+    expect(ming.components.map((c) => c.character), containsAll(['日', '月']));
+    final sun = ming.components.firstWhere((c) => c.character == '日');
+    expect(sun.meaning, 'day');
+    expect(sun.onyomi, contains('ニチ'));
+
+    // 門 (gate) isn't in the N5/N4 kanji table, but as a component of 間 it
+    // still gets its readings, straight from KANJIDIC2.
+    final aida = KanjiFact.fromRow(kanji.firstWhere((k) => k.character == '間'));
+    final gate = aida.components.firstWhere((c) => c.character == '門');
+    expect(gate.onyomi, contains('モン'));
+
+    // Pure radical shapes have no reading of their own.
+    final kyuu = KanjiFact.fromRow(kanji.firstWhere((k) => k.character == '休'));
+    expect(kyuu.components.firstWhere((c) => c.character == '⺅').hasReading, isFalse);
+  });
+
+  test('every shipped components value parses', () async {
+    for (final k in await db.select(db.kanji).get()) {
+      expect(() => KanjiFact.fromRow(k), returnsNormally, reason: k.character);
+    }
   });
 }

@@ -1,16 +1,42 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../core/fsrs.dart';
 import 'app_database.dart';
 import 'content_database.dart';
 
-/// A component character of a kanji, e.g. ('日', 'sun') for 明.
+/// A component of a kanji, e.g. 日 (day; ニチ, ジツ / ひ) inside 明.
 /// See tool/seed_db/README.md — real KRADFILE/KANJIDIC2 data, not an
 /// invented "why this kanji" story.
+///
+/// [onyomi]/[kunyomi] are empty for pure radical/stroke shapes (⺅, 冖 ...)
+/// that aren't characters in their own right and so have no reading.
 class KanjiComponent {
   final String character;
   final String meaning;
-  const KanjiComponent(this.character, this.meaning);
+  final String onyomi;
+  final String kunyomi;
+
+  const KanjiComponent({
+    required this.character,
+    required this.meaning,
+    this.onyomi = '',
+    this.kunyomi = '',
+  });
+
+  bool get hasReading => onyomi.isNotEmpty || kunyomi.isNotEmpty;
+
+  /// On'yomi and kun'yomi as one list, "ニチ, ジツ / ひ, -び" -- the same
+  /// shape the kanji step shows, with "/" separating on from kun.
+  String get readings => combineReadings(onyomi, kunyomi);
+
+  factory KanjiComponent.fromJson(Map<String, dynamic> json) => KanjiComponent(
+        character: json['c'] as String,
+        meaning: json['m'] as String,
+        onyomi: (json['on'] as String?) ?? '',
+        kunyomi: (json['kun'] as String?) ?? '',
+      );
 }
 
 class KanjiFact {
@@ -29,14 +55,14 @@ class KanjiFact {
   });
 
   factory KanjiFact.fromRow(KanjiData row) {
+    // `components` is a JSON list written by tool/seed_db/build_content_db.py,
+    // or '' for an atomic kanji with nothing to break down.
     final components = row.components.isEmpty
         ? const <KanjiComponent>[]
-        : row.components.split(', ').map((part) {
-            final i = part.indexOf(':');
-            return i < 0
-                ? KanjiComponent(part, '')
-                : KanjiComponent(part.substring(0, i), part.substring(i + 1));
-          }).toList();
+        : [
+            for (final e in jsonDecode(row.components) as List<dynamic>)
+              KanjiComponent.fromJson(e as Map<String, dynamic>),
+          ];
     return KanjiFact(
       character: row.character,
       meanings: row.meanings,

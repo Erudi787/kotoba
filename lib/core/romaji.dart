@@ -1,3 +1,5 @@
+import 'kana.dart';
+
 /// Kana -> romaji (Hepburn-style, keyboard/IME spelling), pure Dart.
 ///
 /// Meant for dictionary *readings* (single words, or KANJIDIC reading lists
@@ -11,7 +13,7 @@
 /// Anything that isn't kana (kanji, Latin, digits, spaces, "," "/" "." "-")
 /// passes through untouched, so reading-list punctuation survives.
 String toRomaji(String input) {
-  final chars = _katakanaToHiragana(input).runes.map(String.fromCharCode).toList();
+  final chars = toHiragana(input).runes.map(String.fromCharCode).toList();
   final units = <_Unit>[];
   var geminate = false;
   var i = 0;
@@ -77,19 +79,6 @@ class _Unit {
   final String text;
   final bool fromN;
   const _Unit(this.text, {this.fromN = false});
-}
-
-String _katakanaToHiragana(String s) {
-  final b = StringBuffer();
-  for (final r in s.runes) {
-    // ァ..ヶ -> ぁ..ゖ (ー U+30FC and ・ U+30FB are outside this range).
-    if (r >= 0x30A1 && r <= 0x30F6) {
-      b.writeCharCode(r - 0x60);
-    } else {
-      b.writeCharCode(r);
-    }
-  }
-  return b.toString();
 }
 
 /// っ doubles the next consonant (きって -> kitte, いっしょ -> issho), with

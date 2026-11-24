@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/fsrs.dart';
+import '../../core/kana.dart';
 import '../../core/romaji.dart';
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
@@ -368,10 +369,21 @@ class _LearnView extends StatelessWidget {
               child: Row(
                 children: [
                   if (step > 0) TextButton(onPressed: onBack, child: const Text('Back')),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: onNext,
-                    child: Text(isLastStep ? 'Start reviewing' : 'Next'),
+                  // Expanded + right-align + scaleDown: the button hugs the right
+                  // edge at normal size, but can't overflow the row at large
+                  // system font sizes. (Spacer + Flexible would split the free
+                  // space and strand the button mid-row.)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: onNext,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(isLastStep ? 'Start reviewing' : 'Next'),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -388,11 +400,24 @@ class _LearnView extends StatelessWidget {
       children: [
         Text('New word', style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 16),
-        Text(item.headword, style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w500)),
+        Text(
+          item.headword,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w500),
+        ),
         const SizedBox(height: 8),
-        Text(item.reading, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          item.reading,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        _RomajiLine(item.reading),
         const SizedBox(height: 4),
-        Text(item.meaning, style: Theme.of(context).textTheme.bodyLarge),
+        Text(
+          item.meaning,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyLarge,
+        ),
         const SizedBox(height: 24),
         Text(
           'This word is new — a quick look at its kanji before it joins your reviews.',
@@ -414,12 +439,18 @@ class _LearnView extends StatelessWidget {
         const SizedBox(height: 12),
         Text(kanji.character, style: const TextStyle(fontSize: 68, fontWeight: FontWeight.w500)),
         const SizedBox(height: 8),
-        Text(kanji.meanings, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          kanji.meanings,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: 6),
         Text(
           combineReadings(kanji.onyomi, kanji.kunyomi),
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        _RomajiLine(combineReadings(kanji.onyomi, kanji.kunyomi)),
         const SizedBox(height: 20),
         if (kanji.components.isEmpty)
           Text(
@@ -429,24 +460,38 @@ class _LearnView extends StatelessWidget {
           )
         else ...[
           Text('MADE OF', style: Theme.of(context).textTheme.labelSmall),
+          const SizedBox(height: 2),
+          Text(
+            'Tap one to see how it reads',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 10,
             runSpacing: 10,
             alignment: WrapAlignment.center,
             children: kanji.components.map((c) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              return Material(
+                type: MaterialType.transparency,
+                child: InkWell(
                   borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  children: [
-                    Text(c.character, style: const TextStyle(fontSize: 22)),
-                    const SizedBox(height: 2),
-                    Text(c.meaning, style: Theme.of(context).textTheme.labelSmall),
-                  ],
+                  onTap: () => _showComponentSheet(context, c),
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(c.character, style: const TextStyle(fontSize: 22)),
+                        const SizedBox(height: 2),
+                        Text(c.meaning, style: Theme.of(context).textTheme.labelSmall),
+                      ],
+                    ),
+                  ),
                 ),
               );
             }).toList(),
@@ -478,7 +523,6 @@ class _StudyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final romaji = toRomaji(item.reading);
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -496,6 +540,7 @@ class _StudyView extends StatelessWidget {
                     const SizedBox(height: 12),
                     Text(
                       item.headword,
+                      textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 10),
@@ -516,16 +561,7 @@ class _StudyView extends StatelessWidget {
                                     textAlign: TextAlign.center,
                                     style: Theme.of(context).textTheme.titleMedium,
                                   ),
-                                  if (romaji.isNotEmpty && romaji != item.reading) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      romaji,
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ],
+                                  _RomajiLine(item.reading),
                                   const SizedBox(height: 6),
                                   Text(
                                     item.meaning,
@@ -556,6 +592,127 @@ class _StudyView extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The romaji for a kana reading, small and muted, shown under the reading
+/// itself on both the review card and the new-word walkthrough. Renders
+/// nothing when there's no kana to convert (so the output would just repeat
+/// the input).
+class _RomajiLine extends StatelessWidget {
+  final String reading;
+
+  const _RomajiLine(this.reading);
+
+  @override
+  Widget build(BuildContext context) {
+    final romaji = toRomaji(reading);
+    if (romaji.isEmpty || romaji == reading) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        romaji,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+      ),
+    );
+  }
+}
+
+/// Tapping a component in the walkthrough's "MADE OF" row opens this: the
+/// component's meaning and its readings in hiragana, katakana and romaji.
+/// It's a bottom sheet over the walkthrough, so closing it (Close button,
+/// swipe down, or tap outside) drops you back on the same step -- nothing
+/// about the session changes.
+void _showComponentSheet(BuildContext context, KanjiComponent component) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => _ComponentSheet(component),
+  );
+}
+
+class _ComponentSheet extends StatelessWidget {
+  final KanjiComponent component;
+
+  const _ComponentSheet(this.component);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final readings = component.readings;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              component.character,
+              style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              component.meaning,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 20),
+            if (component.hasReading) ...[
+              _ScriptRow(label: 'Hiragana', value: toHiragana(readings)),
+              _ScriptRow(label: 'Katakana', value: toKatakana(readings)),
+              _ScriptRow(label: 'Romaji', value: toRomaji(readings)),
+            ] else
+              Text(
+                "A building-block shape rather than a character on its own, "
+                "so it has no reading.",
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonal(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScriptRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _ScriptRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(value, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+        ],
       ),
     );
   }

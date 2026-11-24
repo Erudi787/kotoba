@@ -56,7 +56,7 @@ class ContentDatabase extends _$ContentDatabase {
 /// [_isCurrentVersion], which discards a stale on-device copy of the asset
 /// before drift ever sees it. Bump both constants together; there is no
 /// in-place migration, the content DB is replaced wholesale.
-const _expectedContentSchemaVersion = 2;
+const _expectedContentSchemaVersion = 3;
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {

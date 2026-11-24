@@ -92,7 +92,12 @@ void main() {
   });
 
   test('vocab word with kanji carries a component breakdown; kana-only does not', () async {
-    await seedKanji('休', components: '⺅:person, 木:tree');
+    // Same JSON shape tool/seed_db/build_content_db.py writes.
+    await seedKanji(
+      '休',
+      components: '[{"c":"⺅","m":"person","on":"","kun":""},'
+          '{"c":"木","m":"tree","on":"ボク, モク","kun":"き, こ-"}]',
+    );
     await seedVocab('休む', 'やすむ', 'to rest');
     await seedVocab('とても', 'とても', 'very');
 
@@ -101,7 +106,17 @@ void main() {
     final kanaWord = queue.firstWhere((i) => i.headword == 'とても');
 
     expect(kanjiWord.kanjiBreakdown, hasLength(1));
-    expect(kanjiWord.kanjiBreakdown.single.components.map((c) => c.character), ['⺅', '木']);
+    final components = kanjiWord.kanjiBreakdown.single.components;
+    expect(components.map((c) => c.character), ['⺅', '木']);
+    expect(components.map((c) => c.meaning), ['person', 'tree']);
+
+    // A real kanji component carries its readings; a bare radical shape has none.
+    expect(components[1].hasReading, isTrue);
+    expect(components[1].onyomi, 'ボク, モク');
+    expect(components[1].kunyomi, 'き, こ-');
+    expect(components[1].readings, 'ボク, モク / き, こ-');
+    expect(components[0].hasReading, isFalse);
+
     expect(kanaWord.kanjiBreakdown, isEmpty);
   });
 

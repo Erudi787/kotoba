@@ -34,19 +34,32 @@ for a personal v1 deck, not for a general-market product.
 ## Kanji component breakdown
 
 Each kanji also gets a `components` field for the app's learn-a-new-word
-flow (word → kanji → components), e.g. `月:moon, 日:sun` for 明. This is
-deliberately **not** an etymology or mnemonic generator: most kanji are
-phono-semantic compounds (one component hints pronunciation, not
+flow (word → kanji → components). It's a JSON list, e.g. for 間:
+
+```json
+[{"c":"日","m":"day","on":"ニチ, ジツ","kun":"ひ, -び, -か"},
+ {"c":"門","m":"gate","on":"モン","kun":"かど, と"}]
+```
+
+(`c` character, `m` meaning, `on`/`kun` on'yomi and kun'yomi; `''` for a kanji
+with no components.) The app shows the meanings in the walkthrough and, when
+a component is tapped, its readings in hiragana, katakana and romaji, which is
+why the readings travel with each component: many components (門 above) are
+outside the N5/N4 kanji table, so the app couldn't look them up at runtime.
+
+This is deliberately **not** an etymology or mnemonic generator: most kanji
+are phono-semantic compounds (one component hints pronunciation, not
 meaning), so asserting a causal "sun + moon = bright" story for every
 kanji would often just be wrong. Instead each kanji gets its real visual
-components (from KRADFILE-U) paired with their real dictionary meanings
-(from KANJIDIC2) — factual and sourced, not invented.
+components (from KRADFILE-U) paired with their real dictionary meanings and
+readings (from KANJIDIC2) — factual and sourced, not invented.
 
 A handful of KRADFILE-U components (⺅, ⺌, ⺹, ⺾, ⻏, ⻖, ノ, ハ, マ, ヨ, 辶,
 ｜, 𠆢) are pure radical/stroke forms with no KANJIDIC2 entry of their
 own, so they're glossed from `RADICAL_NAMES` in the script — a small
 hand-verified table, since there's no machine-readable EDRDG file mapping
-these forms to English names.
+these forms to English names. They carry empty readings (about 119 of the
+~714 component entries), and the app says "no reading" for them.
 
 ## Running it
 
@@ -61,6 +74,8 @@ python3 build_content_db.py
 
 Writes `../../assets/seed/content.sqlite` (schema matches
 `lib/data/content_database.dart` — Vocab, Kanji tables). Current output:
-~7.6k vocab rows, 284 kanji rows. Bumping the DB shape means bumping
-`CONTENT_SCHEMA_VERSION` in this script (and the matching constant in
-`content_database.dart`) so on-device copies get invalidated.
+~9.2k vocab rows, 284 kanji rows. Changing the DB's shape *or the format of a
+column* (as with `components` moving from a string to JSON) means bumping
+`CONTENT_SCHEMA_VERSION` in this script and the matching
+`_expectedContentSchemaVersion` in `content_database.dart`, together, so
+on-device copies get replaced. Currently 3.

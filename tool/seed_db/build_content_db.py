@@ -34,6 +34,7 @@ Reads JMdict_e, kanjidic2.xml, and kradfile-u from this directory
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -47,7 +48,7 @@ OUT_PATH = HERE / ".." / ".." / "assets" / "seed" / "content.sqlite"
 
 # Bumped whenever this script changes the DB's shape -- read by
 # lib/data/content_database.dart to invalidate stale on-device copies.
-CONTENT_SCHEMA_VERSION = 2
+CONTENT_SCHEMA_VERSION = 3
 
 # Legacy kanjidic2 <jlpt> levels: 4 = easiest (~old N5), 1 = hardest (~old N1).
 OLD_LEVEL_TO_TIER = {4: "N5", 3: "N4"}
@@ -140,12 +141,13 @@ def parse_kanjidic(path: Path) -> dict[str, dict]:
     return result
 
 
-def parse_all_kanji_meanings(path: Path) -> dict[str, str]:
-    """Returns {character: first English meaning} for every kanji in
-    KANJIDIC2 (not just N5/N4) -- used to gloss component kanji that may
-    themselves be outside our tier (e.g. a component only appears in more
-    advanced words)."""
-    result: dict[str, str] = {}
+def parse_all_kanji_info(path: Path) -> dict[str, dict[str, str]]:
+    """Returns {character: {meaning, on, kun}} for every kanji in KANJIDIC2
+    (not just N5/N4) -- used to gloss component kanji that may themselves be
+    outside our tier (e.g. 門, which only appears in more advanced words).
+    `meaning` is the first English gloss; `on`/`kun` are the comma-joined
+    on'yomi (katakana) and kun'yomi (hiragana) readings, '' if none."""
+    result: dict[str, dict[str, str]] = {}
     context = etree.iterparse(str(path), events=("end",), tag="character")
     for _, elem in context:
         literal_el = elem.find("literal")
@@ -154,7 +156,12 @@ def parse_all_kanji_meanings(path: Path) -> dict[str, str]:
             continue
         meaning_el = elem.find("reading_meaning/rmgroup/meaning")
         if meaning_el is not None and meaning_el.text and "m_lang" not in meaning_el.attrib:
-            result[literal_el.text] = meaning_el.text
+            readings = elem.findall("reading_meaning/rmgroup/reading")
+            result[literal_el.text] = {
+                "meaning": meaning_el.text,
+                "on": ", ".join(r.text for r in readings if r.get("r_type") == "ja_on" and r.text),
+                "kun": ", ".join(r.text for r in readings if r.get("r_type") == "ja_kun" and r.text),
+            }
         elem.clear()
     return result
 
@@ -176,22 +183,28 @@ def parse_kradfile(path: Path) -> dict[str, list[str]]:
 def components_for_kanji(
     character: str,
     decomp: dict[str, list[str]],
-    all_meanings: dict[str, str],
+    all_info: dict[str, dict[str, str]],
 ) -> str:
-    """'component:meaning, component:meaning' for one kanji, e.g.
-    '日:sun, 月:moon' for 明. Falls back to RADICAL_NAMES for pure radical
-    forms with no KANJIDIC2 entry; drops a component silently only if it's
-    the kanji's own single-component self-entry (KRADFILE lists a few
-    kanji as their own sole component)."""
+    """JSON list for one kanji's components, e.g. for 明:
+    [{"c":"日","m":"day","on":"ニチ, ジツ","kun":"ひ, -び, -か"}, {"c":"月",...}].
+    The app parses this (lib/data/study_session.dart) to show each
+    component's meaning and, on tap, its readings in hiragana/katakana/romaji.
+    Pure radical/stroke forms with no KANJIDIC2 entry fall back to
+    RADICAL_NAMES and carry empty readings; a component is dropped only if
+    it's the kanji's own sole self-entry (KRADFILE lists a few that way).
+    Returns '' when there are no components (atomic kanji)."""
     parts = []
     for comp in decomp.get(character, []):
         if comp == character:
             continue
-        meaning = all_meanings.get(comp) or RADICAL_NAMES.get(comp)
-        if meaning is None:
-            continue
-        parts.append(f"{comp}:{meaning}")
-    return ", ".join(parts)
+        info = all_info.get(comp)
+        if info is not None:
+            parts.append({"c": comp, "m": info["meaning"], "on": info["on"], "kun": info["kun"]})
+        elif comp in RADICAL_NAMES:
+            parts.append({"c": comp, "m": RADICAL_NAMES[comp], "on": "", "kun": ""})
+    if not parts:
+        return ""
+    return json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
 
 
 # Old-tier rank so "worst kanji in the word wins" comparisons are simple.
@@ -277,7 +290,7 @@ def main() -> None:
     print("Parsing KANJIDIC2...")
     kanji_levels = parse_kanjidic(KANJIDIC_PATH)
     print(f"  {len(kanji_levels)} kanji in N5/N4 tier")
-    all_meanings = parse_all_kanji_meanings(KANJIDIC_PATH)
+    all_info = parse_all_kanji_info(KANJIDIC_PATH)
 
     print("Parsing KRADFILE-U...")
     decomp = parse_kradfile(KRADFILE_PATH)
@@ -302,7 +315,7 @@ def main() -> None:
                 info["onyomi"],
                 info["kunyomi"],
                 info["level"],
-                components_for_kanji(ch, decomp, all_meanings),
+                components_for_kanji(ch, decomp, all_info),
             )
             for ch, info in kanji_levels.items()
         ],
