@@ -70,8 +70,11 @@ flutter:
   # Bundled dictionary content DB (built by tool/seed_db from JMdict +
   # KANJIDIC2, filtered to JLPT N5/N4) — copied to app storage on first run,
   # see lib/data/content_database.dart.
+  # The full offline dictionary (JMdict + KANJIDIC2), gzipped; inflated on first
+  # use of the Dictionary tab, see lib/data/dictionary_database.dart.
   assets:
     - assets/seed/content.sqlite
+    - assets/seed/dictionary.sqlite.gz
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

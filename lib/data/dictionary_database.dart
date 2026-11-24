@@ -19,6 +19,10 @@ const dictionarySchemaVersion = 1;
 
 enum _PosKind { verb, adjective, noun, other }
 
+/// How the UI obtains the dictionary: [DictionaryDatabase.openFromAssets] in
+/// the app, a pre-inflated test file in tests.
+typedef DictionaryLoader = Future<DictionaryDatabase> Function();
+
 const _assetPath = 'assets/seed/dictionary.sqlite.gz';
 const _fileName = 'kotoba_dictionary.sqlite';
 
