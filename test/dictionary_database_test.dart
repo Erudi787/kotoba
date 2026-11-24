@@ -101,6 +101,26 @@ void main() {
       expect(heads('to eat'), contains('食べる'));
     });
 
+    test('the everyday word comes first, not whatever the newspaper corpus favours', () {
+      // JMdict's frequency bands come from newspapers, which rank 喫する (nf18)
+      // above 食べる (nf25). The ranking must not.
+      expect(heads('eat').first, '食べる');
+      expect(heads('eat').indexOf('食べる'), lessThan(heads('eat').indexOf('喫する')));
+    });
+
+    test('a kanji-written word beats a loanword for the same meaning', () {
+      final beautiful = heads('beautiful');
+      expect(beautiful.first, '美しい');
+      expect(beautiful.indexOf('綺麗'), lessThan(beautiful.indexOf('ビューティフル')));
+      expect(beautiful.indexOf('綺麗'), lessThan(beautiful.indexOf('シャン')));
+    });
+
+    test('simple lookups still land where they should', () {
+      expect(heads('cat').first, '猫');
+      expect(heads('rain').first, '雨');
+      expect(heads('school').first, '学校');
+    });
+
     test('exact meanings come before looser word matches', () {
       // "umbrella" the word, not things that merely mention one.
       expect(heads('umbrella', limit: 5), contains('傘'));
@@ -123,6 +143,43 @@ void main() {
       for (final q in ['eat" OR "', 'eat*', '(eat', 'a AND', 'NEAR(', "it's", '--', '"']) {
         expect(() => db.search(q), returnsNormally, reason: q);
       }
+    });
+  });
+
+  group('search by romaji', () {
+    test('typing Japanese on an English keyboard finds the word', () {
+      expect(heads('taberu').first, '食べる');
+      expect(heads('nomu'), contains('飲む'));
+      expect(heads('gakkou').first, '学校');
+      expect(heads('sensei'), contains('先生'));
+    });
+
+    test('works while typing (prefix) and with any case', () {
+      expect(heads('tabe'), contains('食べる'));
+      expect(heads('TABERU').first, '食べる');
+    });
+
+    test('kunrei-style and doubled-consonant spellings work', () {
+      expect(heads('matcha'), contains('抹茶'));
+      expect(heads('mattya'), contains('抹茶'));
+    });
+
+    test('a real English word keeps its English meaning first, Japanese reading after', () {
+      // "rain" is also valid romaji (らいん); the English match leads.
+      final rain = heads('rain');
+      expect(rain.first, '雨');
+      expect(rain, contains('ライン'));
+      expect(rain.indexOf('雨'), lessThan(rain.indexOf('ライン')));
+    });
+
+    test('under 3 letters is never treated as romaji', () {
+      // "ka" would otherwise flood the list with every か-word.
+      expect(heads('ka'), isNot(contains('蚊')));
+    });
+
+    test('English searches that are not romaji are unchanged', () {
+      expect(heads('eat').first, '食べる');
+      expect(heads('school').first, '学校');
     });
   });
 

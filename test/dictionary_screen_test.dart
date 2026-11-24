@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Size;
 
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' show ListView, NavigationBar, Scrollable, TextField;
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +35,8 @@ void main() {
     WidgetTester tester, {
     DictionaryLoader? loader,
     double textScale = 1.0,
+    AppDatabase? appDb,
+    ContentDatabase? contentDb,
   }) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -45,8 +47,8 @@ void main() {
     });
     await tester.pumpWidget(
       KotobaApp(
-        contentDb: ContentDatabase.forTesting(NativeDatabase.memory()),
-        appDb: AppDatabase.forTesting(NativeDatabase.memory()),
+        contentDb: contentDb ?? ContentDatabase.forTesting(NativeDatabase.memory()),
+        appDb: appDb ?? AppDatabase.forTesting(NativeDatabase.memory()),
         dictionaryLoader: loader ?? () async => db,
       ),
     );
@@ -156,6 +158,75 @@ void main() {
     });
   });
 
+  group('recent lookups', () {
+    // Opens 食べる from search, goes back, and clears the box so the empty-state
+    // (where Recent lives) shows.
+    Future<void> lookUpAndReturn(WidgetTester tester) async {
+      await search(tester, 'たべる');
+      await tester.tap(find.text('食べる').first);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a fresh install shows the prompt, not an empty history', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      expect(find.text('RECENT'), findsNothing);
+      expect(find.text('Look anything up'), findsOneWidget);
+    });
+
+    testWidgets('a word you opened is listed under Recent, with its reading and meaning', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await lookUpAndReturn(tester);
+
+      expect(find.text('RECENT'), findsOneWidget);
+      expect(find.text('食べる'), findsOneWidget);
+      expect(find.text('たべる'), findsOneWidget);
+      expect(find.text('to eat'), findsOneWidget);
+      expect(find.text('Look anything up'), findsNothing);
+    });
+
+    testWidgets('looking the same word up twice lists it once', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await lookUpAndReturn(tester);
+      await tester.tap(find.text('食べる'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text('食べる'), findsOneWidget);
+    });
+
+    testWidgets('tapping a recent reopens its entry', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await lookUpAndReturn(tester);
+
+      await tester.tap(find.text('食べる'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('taberu'), findsOneWidget);
+      expect(find.text('Other ways to say it'), findsOneWidget);
+    });
+
+    testWidgets('Clear empties the history and brings the prompt back', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await lookUpAndReturn(tester);
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('RECENT'), findsNothing);
+      expect(find.text('Look anything up'), findsOneWidget);
+    });
+  });
+
   group('an entry', () {
     Future<void> openEntry(WidgetTester tester, String q, String headword) async {
       await launch(tester);
@@ -227,6 +298,125 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Other ways to say it'), 300, scrollable: find.byType(Scrollable).last);
 
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('romaji search', () {
+    testWidgets('typing taberu finds 食べる', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await search(tester, 'taberu');
+
+      expect(find.descendant(of: find.byType(ListView), matching: find.text('食べる')), findsWidgets);
+    });
+  });
+
+  group('the study list', () {
+    late AppDatabase appDb;
+    late ContentDatabase contentDb;
+
+    setUp(() {
+      appDb = AppDatabase.forTesting(NativeDatabase.memory());
+      contentDb = ContentDatabase.forTesting(NativeDatabase.memory());
+    });
+
+    Future<void> openEat(WidgetTester tester, {double textScale = 1.0}) async {
+      await launch(tester, appDb: appDb, contentDb: contentDb, textScale: textScale);
+      await openTab(tester);
+      await search(tester, 'たべる');
+      await tester.tap(find.descendant(of: find.byType(ListView), matching: find.text('食べる')).first);
+      await tester.pumpAndSettle();
+    }
+
+    Future<List<UserWord>> words() => appDb.select(appDb.userWords).get();
+
+    testWidgets('Add puts the word on the list, says so, and persists it', (tester) async {
+      await openEat(tester);
+      expect(find.text('Add to my study list'), findsOneWidget);
+      expect(find.text('On your study list'), findsNothing);
+
+      await tester.tap(find.text('Add to my study list'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('On your study list'), findsOneWidget);
+      expect(find.text('Add to my study list'), findsNothing);
+      expect(find.textContaining('next session'), findsOneWidget, reason: 'the confirmation');
+      final saved = await words();
+      expect(saved.single.headword, '食べる');
+      expect(saved.single.reading, 'たべる');
+      expect(saved.single.meaning, startsWith('to eat'));
+    });
+
+    testWidgets('Undo in the confirmation takes it back off', (tester) async {
+      await openEat(tester);
+      await tester.tap(find.text('Add to my study list'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(await words(), isEmpty);
+      expect(find.text('Add to my study list'), findsOneWidget);
+    });
+
+    testWidgets('Remove takes it off, and reopening the entry shows the saved state', (tester) async {
+      await openEat(tester);
+      await tester.tap(find.text('Add to my study list'));
+      await tester.pumpAndSettle();
+
+      // Leave and come back: still on the list.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(ListView), matching: find.text('食べる')).first);
+      await tester.pumpAndSettle();
+      expect(find.text('On your study list'), findsOneWidget);
+
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(await words(), isEmpty);
+      expect(find.text('Add to my study list'), findsOneWidget);
+    });
+
+    testWidgets('a word you have already started studying cannot be removed', (tester) async {
+      await openEat(tester);
+      await tester.tap(find.text('Add to my study list'));
+      await tester.pumpAndSettle();
+      final word = (await words()).single;
+      await appDb.into(appDb.reviewCards).insert(
+            ReviewCardsCompanion.insert(contentType: 'user', contentId: word.id),
+          );
+
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+
+      expect((await words()).length, 1);
+      expect(find.text('On your study list'), findsOneWidget);
+      expect(find.textContaining('already started'), findsOneWidget);
+    });
+
+    testWidgets('a word in the bundled deck says so instead of offering to add it', (tester) async {
+      await contentDb.into(contentDb.vocab).insert(
+            VocabCompanion.insert(
+              kanjiForm: const Value('食べる'),
+              reading: 'たべる',
+              meaning: 'to eat',
+              jlptLevel: 'N5',
+            ),
+          );
+      await openEat(tester);
+
+      expect(find.textContaining('Already in your N5/N4 deck'), findsOneWidget);
+      expect(find.text('Add to my study list'), findsNothing);
+    });
+
+    testWidgets('fits at 2x text on a small screen', (tester) async {
+      await openEat(tester, textScale: 2.0);
+      expect(find.text('Add to my study list'), findsOneWidget);
+      await tester.tap(find.text('Add to my study list'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('On your study list'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

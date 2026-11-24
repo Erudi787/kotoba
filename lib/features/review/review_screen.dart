@@ -554,7 +554,7 @@ class _StudyView extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      item.kind == ContentKind.vocab ? 'VOCAB' : 'KANJI',
+                      item.kind == ContentKind.kanji ? 'KANJI' : 'VOCAB',
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
                     const SizedBox(height: 12),

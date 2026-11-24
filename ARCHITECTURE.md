@@ -167,9 +167,14 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         exact meaning first, then FTS word match, last word as prefix; 0-27 ms),
         `entry()` (forms, senses, tags, cross-refs, usage notes), `tagDescriptions`.
         Tested against the real shipped file (`test/dictionary_database_test.dart`).
-  - [ ] Ranking tweaks, now that the real UI exists to judge by: "eat" puts 喫する just
-        ahead of 食べる; "beautiful" puts シャン ahead of 綺麗 (a single-gloss loanword
-        beats a more useful word). Also: no romaji input yet (typing `taberu`).
+  - [x] Search ranking + romaji input. JMdict's `nfNN` bands come from newspapers (喫する
+        outranked 食べる for "eat"), so exact-meaning results are re-ranked in Dart:
+        common, then kanji-written before kana-only (demotes loanwords like シャン),
+        then where the term sits in the first sense, then fewer meanings, then nf band.
+        Typing `taberu` works: an ASCII query of 3+ letters that is valid romaji
+        (`lib/core/romaji_input.dart`, Hepburn + kunrei, っ, ん/nn/n') also searches the
+        kana, placed after exact English meanings so real English words ("rain") still
+        lead. No DB rebuild.
   - [x] `alternativesFor(entry)`: "other ways to say it", each classified by the tags of
         the *sense that shares the meaning* (頂く is humble for "to eat"), grouped
         Everyday / Polite / Honorific / Humble / Formal / Casual / Slang / Rude, archaic
@@ -186,9 +191,21 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         + romaji, strokes/grade/frequency, tappable components, words using it). Release
         APK is now 38.6 MB (was 9.5). Tested at 360dp / 2x text against the real dictionary
         (`test/dictionary_screen_test.dart`) and checked on the phone.
-  - [ ] Recent lookups (a short history under the search box).
+  - [x] Recent lookups: shown under the empty search box (newest first, a word moves to the
+        top when looked up again, newest 30 kept, "Clear"). Stored in the app database, so
+        this needed **app database schema v2** (`recent_lookups` + `user_words`): an
+        additive migration, tested against a real v1 file with review history in it
+        (`test/app_database_migration_test.dart`). Revert SQL is in `app_database.dart`.
+        Data access is `lib/data/dictionary_activity.dart`; it also has the study-list
+        methods that the next item will use.
   - [ ] Example sentences from Tatoeba (CC BY; needs an attribution screen).
-  - [ ] "Add to my study list" from any dictionary entry.
+  - [x] "Add to my study list" from any dictionary entry: a button under the entry header
+        (undo in the confirmation; "Remove" until you've started studying it, after which
+        it stays so review history isn't orphaned). Words already in the bundled N5/N4
+        deck say so instead. Stored in `user_words`; `StudySession` has a third content
+        kind (`user`, `review_cards.content_type = 'user'`): added words queue **ahead of**
+        bundled new words (oldest added first), get the same kanji breakdown, and count on
+        Home and in "Met today". No schema change beyond v2.
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.
 - [ ] **Phase 4** — listening cards, optional cloud sync.

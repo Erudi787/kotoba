@@ -73,7 +73,9 @@ class KanjiFact {
   }
 }
 
-enum ContentKind { vocab, kanji }
+/// [user] is a word the learner added from the Dictionary; its text lives in
+/// the app database (`user_words`), not the bundled content database.
+enum ContentKind { vocab, kanji, user }
 
 /// One reviewable item for the session: either a vocab word or a
 /// standalone kanji. [isNew] means it has no review_cards row yet, so the
@@ -102,7 +104,12 @@ class StudyItem {
     required this.kanjiBreakdown,
   });
 
-  String get contentTypeLabel => kind == ContentKind.vocab ? 'vocab' : 'kanji';
+  /// What goes in `review_cards.content_type`.
+  String get contentTypeLabel => switch (kind) {
+        ContentKind.vocab => 'vocab',
+        ContentKind.kanji => 'kanji',
+        ContentKind.user => 'user',
+      };
 }
 
 bool isKanjiChar(String ch) {
@@ -175,6 +182,10 @@ class StudySession {
         state: state,
         kanjiBreakdown: await _kanjiBreakdownFor(v.kanjiForm),
       );
+    } else if (row.contentType == 'user') {
+      final w = await (app.select(app.userWords)..where((t) => t.id.equals(row.contentId)))
+          .getSingleOrNull();
+      return w == null ? null : await _fromUserWord(w, isNew: false, state: state);
     } else {
       final k = await (content.select(content.kanji)
             ..where((t) => t.id.equals(row.contentId)))
@@ -191,6 +202,20 @@ class StudySession {
         kanjiBreakdown: const [],
       );
     }
+  }
+
+  Future<StudyItem> _fromUserWord(UserWord w, {required bool isNew, CardState? state}) async {
+    return StudyItem(
+      kind: ContentKind.user,
+      contentId: w.id,
+      headword: w.headword,
+      reading: w.reading,
+      meaning: w.meaning,
+      isNew: isNew,
+      state: state ?? CardState.fresh(),
+      // Same kanji breakdown as bundled vocab, for the kanji we have data on.
+      kanjiBreakdown: w.headword == w.reading ? const [] : await _kanjiBreakdownFor(w.headword),
+    );
   }
 
   Future<List<KanjiFact>> _kanjiBreakdownFor(String? kanjiForm) async {
@@ -215,24 +240,37 @@ class StudySession {
   }
 
   Future<List<StudyItem>> _newItems(int count) async {
+    // Words the learner added themselves come first: they asked for them.
+    final reviewedUser = await _reviewedIds('user');
+    final addedWords = await (app.select(app.userWords)
+          ..where((t) => reviewedUser.isEmpty ? const Constant(true) : t.id.isNotIn(reviewedUser))
+          ..orderBy([(t) => OrderingTerm(expression: t.addedAt), (t) => OrderingTerm(expression: t.id)])
+          ..limit(count))
+        .get();
+    final items = <StudyItem>[
+      for (final w in addedWords) await _fromUserWord(w, isNew: true),
+    ];
+    if (items.length >= count) return items;
+    count -= items.length;
+
     final reviewedVocab = await _reviewedIds('vocab');
     final reviewedKanji = await _reviewedIds('kanji');
 
     final newVocab = await _fetchNewVocab(reviewedVocab, count);
     final newKanji = await _fetchNewKanji(reviewedKanji, count);
 
-    final items = <StudyItem>[];
+    final bundled = <StudyItem>[];
     var vi = 0, ki = 0;
-    while (items.length < count && (vi < newVocab.length || ki < newKanji.length)) {
+    while (bundled.length < count && (vi < newVocab.length || ki < newKanji.length)) {
       if (vi < newVocab.length) {
-        items.add(await _fromVocabRow(newVocab[vi++], isNew: true));
+        bundled.add(await _fromVocabRow(newVocab[vi++], isNew: true));
       }
-      if (items.length >= count) break;
+      if (bundled.length >= count) break;
       if (ki < newKanji.length) {
-        items.add(_fromKanjiRow(newKanji[ki++], isNew: true));
+        bundled.add(_fromKanjiRow(newKanji[ki++], isNew: true));
       }
     }
-    return items;
+    return [...items, ...bundled];
   }
 
   Future<StudyItem> _fromVocabRow(VocabData v, {required bool isNew}) async {
@@ -408,10 +446,13 @@ class StudySession {
     // A session is due cards first, then new ones to fill the cap.
     final reviewedVocab = (await _reviewedIds('vocab')).length;
     final reviewedKanji = (await _reviewedIds('kanji')).length;
+    final reviewedUser = (await _reviewedIds('user')).length;
     final availableNew = await _count(content, content.vocab, null) +
-        await _count(content, content.kanji, null) -
+        await _count(content, content.kanji, null) +
+        await _count(app, app.userWords, null) -
         reviewedVocab -
-        reviewedKanji;
+        reviewedKanji -
+        reviewedUser;
     final room = cap - (dueCount < cap ? dueCount : cap);
     final newCount = availableNew < room ? availableNew : room;
 
@@ -427,7 +468,7 @@ class StudySession {
       dueCount: dueCount,
       newCount: newCount < 0 ? 0 : newCount,
       reviewedToday: reviewedToday,
-      totalCards: reviewedVocab + reviewedKanji,
+      totalCards: reviewedVocab + reviewedKanji + reviewedUser,
       nextDue: nextDue,
       streak: await streak(now: t),
       recentDays: await _recentDays(t, weekDays),
@@ -499,6 +540,13 @@ class StudySession {
               headword: v.kanjiForm ?? v.reading,
               meaning: v.meaning,
             );
+    }
+    if (card.contentType == 'user') {
+      final w = await (app.select(app.userWords)..where((t) => t.id.equals(card.contentId)))
+          .getSingleOrNull();
+      return w == null
+          ? null
+          : MetWord(kind: ContentKind.user, headword: w.headword, meaning: w.meaning);
     }
     final k = await (content.select(content.kanji)..where((t) => t.id.equals(card.contentId)))
         .getSingleOrNull();

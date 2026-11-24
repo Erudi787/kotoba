@@ -336,4 +336,100 @@ void main() {
     expect(streak.count, 3);
     expect(streak.activeToday, isFalse);
   });
+
+  group('words added from the Dictionary', () {
+    Future<int> addWord(String headword, String reading, String meaning, {DateTime? at}) {
+      return app.into(app.userWords).insert(
+            UserWordsCompanion.insert(
+              entryId: headword.hashCode,
+              headword: headword,
+              reading: reading,
+              meaning: meaning,
+            ).copyWith(addedAt: at == null ? const Value.absent() : Value(at)),
+          );
+    }
+
+    test('come first in the queue, oldest added first, ahead of bundled new words', () async {
+      await seedVocab('猫', 'ねこ', 'cat', rank: 1);
+      await addWord('抹茶', 'まっちゃ', 'powdered green tea', at: DateTime(2026, 1, 2));
+      await addWord('侘寂', 'わびさび', 'rustic simplicity', at: DateTime(2026, 1, 1));
+
+      final queue = await session.buildQueue(cap: 15, now: DateTime(2026, 2, 1));
+
+      expect(queue.map((i) => i.headword), ['侘寂', '抹茶', '猫']);
+      expect(queue.take(2).every((i) => i.kind == ContentKind.user && i.isNew), isTrue);
+      expect(queue.last.kind, ContentKind.vocab);
+    });
+
+    test('respect the session cap', () async {
+      for (var i = 0; i < 5; i++) {
+        await addWord('語$i', 'ご$i', 'word $i');
+      }
+      final queue = await session.buildQueue(cap: 3);
+      expect(queue.length, 3);
+      expect(queue.every((i) => i.kind == ContentKind.user), isTrue);
+    });
+
+    test('grading creates a "user" card; it then comes back when due, not as new', () async {
+      final id = await addWord('抹茶', 'まっちゃ', 'powdered green tea');
+      final t0 = DateTime(2026, 3, 1, 9);
+
+      final item = (await session.buildQueue(cap: 15, now: t0)).single;
+      expect(item.contentId, id);
+      await session.grade(item, Rating.good, now: t0);
+
+      final card = await app.select(app.reviewCards).getSingle();
+      expect(card.contentType, 'user');
+      expect(card.contentId, id);
+
+      // Not new any more, and not due yet.
+      expect(await session.buildQueue(cap: 15, now: t0), isEmpty);
+
+      final later = await session.buildQueue(cap: 15, now: t0.add(const Duration(days: 30)));
+      expect(later.single.headword, '抹茶');
+      expect(later.single.isNew, isFalse);
+      expect(later.single.kind, ContentKind.user);
+    });
+
+    test('a kanji word gets the same breakdown as bundled vocab', () async {
+      await seedKanji('茶');
+      await addWord('抹茶', 'まっちゃ', 'powdered green tea');
+      // (the seeded kanji is also queued as a new kanji card; pick the word)
+      final item = (await session.buildQueue(cap: 15)).firstWhere((i) => i.kind == ContentKind.user);
+      expect(item.kanjiBreakdown.map((k) => k.character), ['茶']);
+    });
+
+    test('a kana-only word has no breakdown', () async {
+      await addWord('ふむ', 'ふむ', 'hmm');
+      expect((await session.buildQueue(cap: 15)).single.kanjiBreakdown, isEmpty);
+    });
+
+    test('are counted on Home, and what you met today includes them', () async {
+      final t0 = DateTime(2026, 3, 1, 9);
+      await addWord('抹茶', 'まっちゃ', 'powdered green tea');
+      await addWord('侘寂', 'わびさび', 'rustic simplicity');
+
+      var summary = await session.todaySummary(now: t0);
+      expect(summary.newCount, 2);
+      expect(summary.totalCards, 0);
+
+      final item = (await session.buildQueue(cap: 15, now: t0)).first;
+      await session.grade(item, Rating.good, now: t0);
+
+      summary = await session.todaySummary(now: t0);
+      expect(summary.newCount, 1);
+      expect(summary.totalCards, 1);
+      expect(summary.metToday.single.headword, item.headword);
+      expect(summary.metToday.single.kind, ContentKind.user);
+    });
+
+    test('a card whose word was removed is skipped, not a crash', () async {
+      final id = await addWord('抹茶', 'まっちゃ', 'powdered green tea');
+      final t0 = DateTime(2026, 3, 1, 9);
+      await session.grade((await session.buildQueue(cap: 15, now: t0)).single, Rating.good, now: t0);
+      await (app.delete(app.userWords)..where((t) => t.id.equals(id))).go();
+
+      expect(await session.buildQueue(cap: 15, now: t0.add(const Duration(days: 30))), isEmpty);
+    });
+  });
 }

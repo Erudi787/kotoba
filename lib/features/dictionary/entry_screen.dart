@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/romaji.dart';
+import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
 import '../../data/study_session.dart' show isKanjiChar;
@@ -13,9 +16,15 @@ import 'tag_labels.dart';
 /// screen, other ways to say the same thing from formal to slang.
 class EntryScreen extends StatefulWidget {
   final DictionaryDatabase db;
+  final DictionaryActivity activity;
   final int entryId;
 
-  const EntryScreen({super.key, required this.db, required this.entryId});
+  const EntryScreen({
+    super.key,
+    required this.db,
+    required this.activity,
+    required this.entryId,
+  });
 
   @override
   State<EntryScreen> createState() => _EntryScreenState();
@@ -30,6 +39,9 @@ class _EntryScreenState extends State<EntryScreen> {
     super.initState();
     _entry = widget.db.entry(widget.entryId);
     _alternatives = _entry == null ? const [] : widget.db.alternativesFor(_entry);
+    // Remember it for "Recent". Nothing waits on this, and a failure to save
+    // history must never stop you reading the entry.
+    if (_entry != null) unawaited(widget.activity.recordLookup(_entry).catchError((_) {}));
   }
 
   @override
@@ -43,8 +55,10 @@ class _EntryScreenState extends State<EntryScreen> {
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
               children: [
                 _Header(entry: entry),
+                const SizedBox(height: 12),
+                _StudyListControl(activity: widget.activity, entry: entry),
                 _OtherForms(entry: entry),
-                _KanjiRow(db: widget.db, entry: entry),
+                _KanjiRow(db: widget.db, activity: widget.activity, entry: entry),
                 const SizedBox(height: 8),
                 for (final s in entry.senses)
                   _SenseBlock(
@@ -54,7 +68,11 @@ class _EntryScreenState extends State<EntryScreen> {
                   ),
                 if (_alternatives.isNotEmpty) ...[
                   const SizedBox(height: 24),
-                  _AlternativesSection(db: widget.db, alternatives: _alternatives),
+                  _AlternativesSection(
+                    db: widget.db,
+                    activity: widget.activity,
+                    alternatives: _alternatives,
+                  ),
                 ],
               ],
             ),
@@ -92,6 +110,119 @@ class _Header extends StatelessWidget {
   }
 }
 
+enum _ListState { loading, bundled, off, on }
+
+/// "Add to my study list": puts this word into your reviews as a new card
+/// (ahead of the bundled N5/N4 words). Words already in the bundled deck say so
+/// instead, since they'll come up on their own. Adding can be undone; once
+/// you've started studying a word it stays, so its history isn't orphaned.
+class _StudyListControl extends StatefulWidget {
+  final DictionaryActivity activity;
+  final DictionaryEntry entry;
+
+  const _StudyListControl({required this.activity, required this.entry});
+
+  @override
+  State<_StudyListControl> createState() => _StudyListControlState();
+}
+
+class _StudyListControlState extends State<_StudyListControl> {
+  _ListState _state = _ListState.loading;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final onList = await widget.activity.userWord(widget.entry.id) != null;
+      final bundled = !onList && await widget.activity.isInBundledDeck(widget.entry);
+      if (!mounted) return;
+      setState(() => _state = onList ? _ListState.on : (bundled ? _ListState.bundled : _ListState.off));
+    } catch (_) {
+      // The control is a convenience; if its data can't be read, just hide it.
+      if (mounted) setState(() => _state = _ListState.loading);
+    }
+  }
+
+  void _say(String text, {SnackBarAction? action}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), action: action));
+  }
+
+  Future<void> _add() async {
+    try {
+      await widget.activity.addToStudyList(widget.entry);
+    } catch (_) {
+      if (mounted) _say("Couldn't add it. Try again.");
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _state = _ListState.on);
+    _say(
+      "Added. It'll come up as a new word in your next session.",
+      action: SnackBarAction(label: 'Undo', onPressed: _remove),
+    );
+  }
+
+  Future<void> _remove() async {
+    final removed = await widget.activity.removeFromStudyList(widget.entry.id);
+    if (!mounted) return;
+    if (removed) {
+      setState(() => _state = _ListState.off);
+    } else {
+      _say("You've already started studying this one, so it stays on your list.");
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    switch (_state) {
+      case _ListState.loading:
+        return const SizedBox.shrink();
+      case _ListState.bundled:
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.check_circle_outline, size: 18, color: muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Already in your N5/N4 deck. It will come up on its own.',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+              ),
+            ],
+          ),
+        );
+      case _ListState.off:
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.tonalIcon(
+            onPressed: _add,
+            icon: const Icon(Icons.add),
+            label: const Text('Add to my study list'),
+          ),
+        );
+      case _ListState.on:
+        return Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Icon(Icons.check_circle, size: 18, color: theme.colorScheme.primary),
+            Text('On your study list', style: theme.textTheme.bodyMedium),
+            TextButton(onPressed: _remove, child: const Text('Remove')),
+          ],
+        );
+    }
+  }
+}
+
 /// Other spellings and readings of the same word.
 class _OtherForms extends StatelessWidget {
   final DictionaryEntry entry;
@@ -123,9 +254,10 @@ class _OtherForms extends StatelessWidget {
 /// The kanji in the headword, each tappable for its own page.
 class _KanjiRow extends StatelessWidget {
   final DictionaryDatabase db;
+  final DictionaryActivity activity;
   final DictionaryEntry entry;
 
-  const _KanjiRow({required this.db, required this.entry});
+  const _KanjiRow({required this.db, required this.activity, required this.entry});
 
   @override
   Widget build(BuildContext context) {
@@ -152,7 +284,9 @@ class _KanjiRow extends StatelessWidget {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => KanjiScreen(db: db, character: ch)),
+                      MaterialPageRoute<void>(
+                        builder: (_) => KanjiScreen(db: db, activity: activity, character: ch),
+                      ),
                     ),
                     child: Ink(
                       width: 52,
@@ -268,9 +402,14 @@ class _SenseBlock extends StatelessWidget {
 /// "Other ways to say it", grouped by register.
 class _AlternativesSection extends StatelessWidget {
   final DictionaryDatabase db;
+  final DictionaryActivity activity;
   final List<Alternative> alternatives;
 
-  const _AlternativesSection({required this.db, required this.alternatives});
+  const _AlternativesSection({
+    required this.db,
+    required this.activity,
+    required this.alternatives,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -298,7 +437,9 @@ class _AlternativesSection extends StatelessWidget {
             for (final a in byRegister[register]!)
               InkWell(
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => EntryScreen(db: db, entryId: a.id)),
+                  MaterialPageRoute<void>(
+                    builder: (_) => EntryScreen(db: db, activity: activity, entryId: a.id),
+                  ),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),

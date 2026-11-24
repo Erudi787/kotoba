@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../core/kana.dart';
+import '../core/romaji_input.dart';
 import 'dictionary_models.dart';
 import 'study_session.dart' show KanjiComponent;
 
@@ -107,10 +108,19 @@ class DictionaryDatabase {
   /// Searches by Japanese (kanji or kana, exact then prefix) or English (exact
   /// meaning first, then word matches). Within each, common words and more
   /// frequent ones come first. Empty/whitespace queries return nothing.
+  ///
+  /// Typing Japanese in romaji works too ("taberu" finds 食べる): when an ASCII
+  /// query of 3+ letters is also valid romaji, its kana readings are searched
+  /// as well. Exact English meanings still come first, so a real English word
+  /// that happens to be valid romaji ("sake", "tea") keeps its English results
+  /// on top, with the Japanese readings right after.
   List<SearchHit> search(String query, {int limit = 30}) {
     final q = query.trim();
     if (q.isEmpty) return const [];
-    return _containsJapanese(q) ? _searchJapanese(q, limit) : _searchEnglish(q, limit);
+    if (_containsJapanese(q)) return _searchJapanese(q, limit);
+    final kana = q.length >= 3 ? kanaFromRomaji(q) : null;
+    final fromRomaji = kana == null ? const <SearchHit>[] : _searchJapanese(kana, limit);
+    return _searchEnglish(q, limit, between: fromRomaji);
   }
 
   static bool _containsJapanese(String s) => s.runes.any((r) =>
@@ -167,26 +177,34 @@ class DictionaryDatabase {
     return [for (final m in merged.take(limit)) m.$3];
   }
 
-  List<SearchHit> _searchEnglish(String q, int limit) {
+  List<SearchHit> _searchEnglish(String q, int limit, {List<SearchHit> between = const []}) {
     final results = <int, SearchHit>{};
+    void add(Iterable<SearchHit> hits) {
+      for (final h in hits) {
+        results.putIfAbsent(h.id, () => h);
+      }
+    }
 
     // 1) Entries with this exact (normalised) meaning, e.g. "eat" finds
     //    entries whose gloss is "to eat". These are what the user means.
     final norm = normaliseGloss(q);
     if (norm.isNotEmpty) {
+      // Fetch a generous pool and rank it here (see _rankExactMeaning); SQL
+      // only has the coarse signals, and the rules need the gloss text.
       final rows = _db.select('''
-        SELECT $_hitColumns
+        SELECT $_hitColumns, (e.headword = e.reading) AS kana_only
         FROM gloss g JOIN entry e ON e.id = g.entry_id
         WHERE g.norm = ?
         ORDER BY e.common DESC, e.freq_rank
-        LIMIT ?''', [norm, limit]);
-      for (final r in rows) {
-        final hit = _hit(r);
-        results[hit.id] = hit;
-      }
+        LIMIT ?''', [norm, limit * 4]);
+      add(_rankExactMeaning(rows, norm).take(limit));
     }
 
-    // 2) Then entries that merely mention the word(s): word match, with the
+    // 2) Whatever the caller wants between exact meanings and loose matches
+    //    (romaji search puts the kana readings here).
+    add(between);
+
+    // 3) Then entries that merely mention the word(s): word match, with the
     //    last word as a prefix so results appear as you type.
     final match = _ftsQuery(q);
     if (match != null && results.length < limit) {
@@ -196,12 +214,48 @@ class DictionaryDatabase {
         WHERE gloss_fts MATCH ?
         ORDER BY e.common DESC, e.freq_rank
         LIMIT ?''', [match, limit]);
-      for (final r in rows) {
-        final hit = _hit(r);
-        results.putIfAbsent(hit.id, () => hit);
-      }
+      add(rows.map(_hit));
     }
     return results.values.take(limit).toList();
+  }
+
+  /// Orders entries that all have [norm] as one of their meanings so the one a
+  /// learner means comes first. Newspaper frequency alone gets this wrong: it
+  /// ranks 喫する above the everyday 食べる for "eat", and the loanword
+  /// ビューティフル level with 綺麗 for "beautiful". So, in priority order:
+  ///
+  /// 1. common words before uncommon ones;
+  /// 2. words written with kanji before kana-only ones (loanwords, mostly);
+  /// 3. entries where [norm] is the first meaning of the first sense, then those
+  ///    where it's a later meaning of it, then those where it's not in it;
+  /// 4. entries with fewer meanings (more specific to this one);
+  /// 5. newspaper frequency, as the last tiebreak.
+  List<SearchHit> _rankExactMeaning(ResultSet rows, String norm) {
+    final scored = <(List<num>, SearchHit)>[];
+    for (final r in rows) {
+      final hit = _hit(r);
+      final glosses = hit.preview.isEmpty ? <String>[] : hit.preview.split('; ');
+      final position = glosses.indexWhere((g) => normaliseGloss(g) == norm);
+      final bucket = position == 0 ? 0 : (position > 0 ? 1 : 2);
+      scored.add((
+        [
+          hit.common ? 0 : 1,
+          (r['kana_only'] as int) == 1 ? 1 : 0,
+          bucket,
+          glosses.length,
+          r['freq_rank'] as int,
+        ],
+        hit,
+      ));
+    }
+    scored.sort((a, b) {
+      for (var i = 0; i < a.$1.length; i++) {
+        final c = a.$1[i].compareTo(b.$1[i]);
+        if (c != 0) return c;
+      }
+      return 0;
+    });
+    return [for (final s in scored) s.$2];
   }
 
   /// "to eat out" -> `to eat out*` (all words, last one a prefix); null when

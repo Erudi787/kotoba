@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
+import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../dictionary/dictionary_screen.dart';
 import '../home/home_screen.dart';
@@ -28,6 +29,9 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
 
+  late final DictionaryActivity _activity =
+      DictionaryActivity(app: widget.appDb, content: widget.contentDb);
+
   // The dictionary is a 73 MB database that's inflated on first use, so its
   // screen isn't even built until the tab is first opened: launching the app
   // (and Home) never pays for it. IndexedStack then keeps it alive, so your
@@ -42,7 +46,7 @@ class _AppShellState extends State<AppShell> {
         children: [
           HomeScreen(contentDb: widget.contentDb, appDb: widget.appDb),
           if (_dictionaryOpened)
-            DictionaryScreen(loader: widget.dictionaryLoader)
+            DictionaryScreen(loader: widget.dictionaryLoader, activity: _activity)
           else
             const SizedBox.shrink(),
         ],

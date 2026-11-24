@@ -42,7 +42,36 @@ class ReviewLogs extends Table {
   IntColumn get elapsedDaysSincePrior => integer()();
 }
 
-@DriftDatabase(tables: [ReviewCards, ReviewLogs])
+/// Words you looked up in the Dictionary, newest first. One row per word:
+/// looking one up again just moves it to the top. The headword/reading/meaning
+/// are copied in so the list can be drawn without opening the 73 MB dictionary.
+class RecentLookups extends Table {
+  /// JMdict's entry number (`entry.id` in the dictionary database).
+  IntColumn get entryId => integer()();
+  TextColumn get headword => text()();
+  TextColumn get reading => text()();
+  TextColumn get meaning => text()();
+  DateTimeColumn get lookedUpAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column> get primaryKey => {entryId};
+}
+
+/// Dictionary words you chose to study ("Add to my study list"). They aren't in
+/// the bundled N5/N4 deck, so the text is copied in here; reviewing one creates
+/// an ordinary [ReviewCards] row with contentType 'user' and contentId = [id].
+class UserWords extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// JMdict's entry number. Unique: a word can only be on the list once.
+  IntColumn get entryId => integer().unique()();
+  TextColumn get headword => text()();
+  TextColumn get reading => text()();
+  TextColumn get meaning => text()();
+  DateTimeColumn get addedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+@DriftDatabase(tables: [ReviewCards, ReviewLogs, RecentLookups, UserWords])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
@@ -50,8 +79,27 @@ class AppDatabase extends _$AppDatabase {
   /// schema fresh, no on-disk file or asset loading involved.
   AppDatabase.forTesting(super.executor);
 
+  /// v2 adds [RecentLookups] and [UserWords]. This file holds your real review
+  /// history, so the upgrade is purely additive: it creates the two new tables
+  /// and touches nothing else. To revert by hand (e.g. downgrading the app):
+  ///
+  ///     DROP TABLE recent_lookups; DROP TABLE user_words; PRAGMA user_version = 1;
+  ///
+  /// (Do that only after deleting any review_cards rows with content_type 'user',
+  /// or they'd point at words that no longer exist.)
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(recentLookups);
+            await m.createTable(userWords);
+          }
+        },
+      );
 }
 
 LazyDatabase _openConnection() {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/kana.dart';
 import '../../core/romaji.dart';
+import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
 import '../../data/study_session.dart' show KanjiComponent, combineReadings;
@@ -12,9 +13,15 @@ import 'entry_screen.dart';
 /// that use it.
 class KanjiScreen extends StatefulWidget {
   final DictionaryDatabase db;
+  final DictionaryActivity activity;
   final String character;
 
-  const KanjiScreen({super.key, required this.db, required this.character});
+  const KanjiScreen({
+    super.key,
+    required this.db,
+    required this.activity,
+    required this.character,
+  });
 
   @override
   State<KanjiScreen> createState() => _KanjiScreenState();
@@ -74,7 +81,10 @@ class _KanjiScreenState extends State<KanjiScreen> {
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
-                    children: [for (final c in k.components) _ComponentChip(db: widget.db, component: c)],
+                    children: [
+                      for (final c in k.components)
+                        _ComponentChip(db: widget.db, activity: widget.activity, component: c),
+                    ],
                   ),
                 ],
                 if (_words.isNotEmpty) ...[
@@ -84,7 +94,9 @@ class _KanjiScreenState extends State<KanjiScreen> {
                   for (final w in _words)
                     InkWell(
                       onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => EntryScreen(db: widget.db, entryId: w.id)),
+                        MaterialPageRoute<void>(
+                          builder: (_) => EntryScreen(db: widget.db, activity: widget.activity, entryId: w.id),
+                        ),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -162,9 +174,10 @@ class _Readings extends StatelessWidget {
 
 class _ComponentChip extends StatelessWidget {
   final DictionaryDatabase db;
+  final DictionaryActivity activity;
   final KanjiComponent component;
 
-  const _ComponentChip({required this.db, required this.component});
+  const _ComponentChip({required this.db, required this.activity, required this.component});
 
   @override
   Widget build(BuildContext context) {
@@ -177,7 +190,9 @@ class _ComponentChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         onTap: tappable
             ? () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => KanjiScreen(db: db, character: component.character)),
+                  MaterialPageRoute<void>(
+                    builder: (_) => KanjiScreen(db: db, activity: activity, character: component.character),
+                  ),
                 )
             : null,
         child: Ink(

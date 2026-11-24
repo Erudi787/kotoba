@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/app_database.dart' show RecentLookup;
+import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
 import 'entry_screen.dart';
@@ -12,8 +14,9 @@ import 'tag_labels.dart';
 /// run includes inflating it, so there's an honest loading state.
 class DictionaryScreen extends StatefulWidget {
   final DictionaryLoader loader;
+  final DictionaryActivity activity;
 
-  const DictionaryScreen({super.key, required this.loader});
+  const DictionaryScreen({super.key, required this.loader, required this.activity});
 
   @override
   State<DictionaryScreen> createState() => _DictionaryScreenState();
@@ -26,6 +29,7 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
   DictionaryDatabase? _db;
   Object? _error;
   List<SearchHit> _hits = const [];
+  List<RecentLookup> _recents = const [];
   String _query = '';
 
   @override
@@ -48,10 +52,21 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
       if (!mounted) return;
       setState(() => _db = db);
       if (_query.isNotEmpty) _search(_query);
+      await _loadRecents();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
     }
+  }
+
+  Future<void> _loadRecents() async {
+    final recents = await widget.activity.recent();
+    if (mounted) setState(() => _recents = recents);
+  }
+
+  Future<void> _clearRecents() async {
+    await widget.activity.clearRecents();
+    await _loadRecents();
   }
 
   void _onChanged(String text) {
@@ -72,10 +87,14 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
     });
   }
 
-  void _openEntry(SearchHit hit) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => EntryScreen(db: _db!, entryId: hit.id)),
+  Future<void> _openEntry(int entryId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryScreen(db: _db!, activity: widget.activity, entryId: entryId),
+      ),
     );
+    // Opening an entry records it, so refresh "Recent" on the way back.
+    if (mounted) await _loadRecents();
   }
 
   @override
@@ -133,6 +152,13 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
         detail: 'The first time takes a few seconds. After that it opens instantly.',
       );
     }
+    if (_query.isEmpty && _recents.isNotEmpty) {
+      return _RecentList(
+        recents: _recents,
+        onTap: (r) => _openEntry(r.entryId),
+        onClear: _clearRecents,
+      );
+    }
     if (_query.isEmpty) {
       return _Message(
         icon: Icons.menu_book_outlined,
@@ -157,8 +183,70 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
       itemBuilder: (context, i) => _ResultTile(
         hit: _hits[i],
         db: _db!,
-        onTap: () => _openEntry(_hits[i]),
+        onTap: () => _openEntry(_hits[i].id),
       ),
+    );
+  }
+}
+
+/// Words you looked at recently, shown under the empty search box so you can
+/// get back to one without remembering how you found it.
+class _RecentList extends StatelessWidget {
+  final List<RecentLookup> recents;
+  final ValueChanged<RecentLookup> onTap;
+  final VoidCallback onClear;
+
+  const _RecentList({required this.recents, required this.onTap, required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 16),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+          child: Row(
+            children: [
+              Text('RECENT', style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+              const Spacer(),
+              TextButton(onPressed: onClear, child: const Text('Clear')),
+            ],
+          ),
+        ),
+        for (final r in recents)
+          InkWell(
+            onTap: () => onTap(r),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 96, maxWidth: 140),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(r.headword, style: theme.textTheme.titleMedium),
+                        if (r.reading != r.headword)
+                          Text(r.reading, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      r.meaning,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
