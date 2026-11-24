@@ -22,18 +22,30 @@ void main() {
     session = StudySession(content: content, app: app);
   });
 
-  Future<int> seedVocab(String kanjiForm, String reading, String meaning, {String tier = 'N5'}) async {
+  Future<int> seedVocab(
+    String kanjiForm,
+    String reading,
+    String meaning, {
+    String tier = 'N5',
+    int? rank,
+  }) async {
     return content.into(content.vocab).insert(
           VocabCompanion.insert(
             kanjiForm: Value(kanjiForm),
             reading: reading,
             meaning: meaning,
             jlptLevel: tier,
+            frequencyRank: Value(rank),
           ),
         );
   }
 
-  Future<int> seedKanji(String character, {String tier = 'N5', String components = ''}) async {
+  Future<int> seedKanji(
+    String character, {
+    String tier = 'N5',
+    String components = '',
+    int? rank,
+  }) async {
     return content.into(content.kanji).insert(
           KanjiCompanion.insert(
             character: character,
@@ -42,9 +54,31 @@ void main() {
             kunyomi: 'kun',
             jlptLevel: tier,
             components: components,
+            frequencyRank: Value(rank),
           ),
         );
   }
+
+  test('new words come most-common-first, across tiers, unranked last', () async {
+    // Inserted in the "wrong" order on purpose: id order must not matter.
+    await seedVocab('稀', 'まれ', 'rare', rank: null);
+    await seedVocab('次', 'つぎ', 'next (N4 tier, but common)', tier: 'N4', rank: 2);
+    await seedVocab('猫', 'ねこ', 'cat (N5 tier, less common)', rank: 40);
+    await seedVocab('日', 'ひ', 'day', rank: 1);
+
+    final queue = await session.buildQueue();
+    expect(queue.map((i) => i.headword), ['日', '次', '猫', '稀']);
+  });
+
+  test('new kanji stay N5-before-N4, then most-common-first within a tier', () async {
+    await seedKanji('難', tier: 'N4', rank: 1); // most common overall, but N4
+    await seedKanji('猫', tier: 'N5', rank: 90);
+    await seedKanji('日', tier: 'N5', rank: 1);
+    await seedKanji('稀', tier: 'N5', rank: null);
+
+    final queue = await session.buildQueue();
+    expect(queue.map((i) => i.headword), ['日', '猫', '稀', '難']);
+  });
 
   test('grading the same card twice updates it in place, not a duplicate row', () async {
     await seedKanji('水');

@@ -135,10 +135,16 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         caught two bugs the test suite couldn't see: a drift schema-version mismatch that
         crashed on open (tests only used fresh in-memory DBs, never the real asset file)
         and long kanji glosses clipping in a fixed-height box.
-  - [ ] **Card order/quality** — new words are picked in raw DB id order within a tier, and
-        kana-only words are all tagged N5 if they merely carry a JMdict priority tag, so
-        day-one cards are arbitrary (e.g. `Tシャツ`) rather than core N5 vocab. See
-        `frequency_rank` (currently unused/null) in `content_database.dart`.
+  - [x] **Card order** — new words are introduced most-common-first via JMdict's `nfNN`
+        frequency bands (`vocab.frequency_rank`, across both tiers); new kanji stay
+        N5-before-N4 then by KANJIDIC2's newspaper frequency. Day one is now `意味`,
+        `学校`, `会社`..., not `Ｔシャツ`. Granularity is 500 words per band; within a band
+        it's JMdict's kana order.
+  - [x] Streak refreshes after each review (flame lights, complete screen is right).
+  - [x] Release build verified (`flutter build apk --release`, 9.4 MB, signed with the same
+        debug key as the debug build so it installs over it in place and keeps your data).
+  - [x] Release build installed on the phone (2026-11-24), over the debug build in place.
+  - [ ] Use it daily for a week before starting Phase 2.
   - [ ] No app icon / launch screen polish yet (still the Flutter default)
 - [ ] **Phase 2** — example sentences (Tatoeba), N3 tier expansion.
 - [ ] **Phase 3** — grammar points as reviewable cards.

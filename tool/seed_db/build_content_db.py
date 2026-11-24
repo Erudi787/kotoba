@@ -48,7 +48,7 @@ OUT_PATH = HERE / ".." / ".." / "assets" / "seed" / "content.sqlite"
 
 # Bumped whenever this script changes the DB's shape -- read by
 # lib/data/content_database.dart to invalidate stale on-device copies.
-CONTENT_SCHEMA_VERSION = 3
+CONTENT_SCHEMA_VERSION = 4
 
 # Legacy kanjidic2 <jlpt> levels: 4 = easiest (~old N5), 1 = hardest (~old N1).
 OLD_LEVEL_TO_TIER = {4: "N5", 3: "N4"}
@@ -91,7 +91,8 @@ CREATE TABLE kanji (
     onyomi TEXT NOT NULL,
     kunyomi TEXT NOT NULL,
     jlpt_level TEXT NOT NULL,
-    components TEXT NOT NULL
+    components TEXT NOT NULL,
+    frequency_rank INTEGER NULL
 );
 PRAGMA user_version = {CONTENT_SCHEMA_VERSION};
 """
@@ -131,11 +132,17 @@ def parse_kanjidic(path: Path) -> dict[str, dict]:
             if r.get("r_type") == "ja_kun" and r.text
         ]
 
+        # KANJIDIC2's <freq> is a newspaper-frequency rank, 1 = most common
+        # (about 2,500 kanji have one); missing for the rest.
+        freq_el = elem.find("misc/freq")
+        freq = int(freq_el.text) if freq_el is not None and freq_el.text else None
+
         result[literal_el.text] = {
             "level": tier,
             "meanings": ", ".join(meanings),
             "onyomi": ", ".join(onyomi),
             "kunyomi": ", ".join(kunyomi),
+            "freq": freq,
         }
         elem.clear()
     return result
@@ -235,9 +242,27 @@ def vocab_tier_for_kanji(kanji_form: str, kanji_levels: dict[str, dict]) -> str 
     return worst
 
 
+def frequency_rank(pri_tags: list[str]) -> int:
+    """Lower = more common; the app introduces new words in this order.
+
+    JMdict's nfNN tags put the ~24,000 most common words into bands of 500
+    (nf01 = the top 500), so the rank is simply the best band an entry has.
+    Entries with a common-word tag but no nf band rank just after the last
+    band (49), and anything else that merely carries a priority tag after
+    that (50). Within a rank, order falls back to JMdict's own entry order
+    -- the granularity is 500 words, not a strict per-word ranking."""
+    bands = [int(t[2:]) for t in pri_tags if t.startswith("nf") and t[2:].isdigit()]
+    if bands:
+        return min(bands)
+    if any(t in COMMON_PRIORITY_TAGS for t in pri_tags):
+        return 49
+    return 50
+
+
 def parse_jmdict(path: Path, kanji_levels: dict[str, dict]):
-    """Yields (kanji_form|None, reading, meaning, jlpt_level) for entries
-    that fall within the N5/N4 tier per the module-level heuristic."""
+    """Yields (kanji_form|None, reading, meaning, jlpt_level, frequency_rank)
+    for entries that fall within the N5/N4 tier per the module-level
+    heuristic."""
     context = etree.iterparse(str(path), events=("end",), tag="entry")
     for _, elem in context:
         k_ele = elem.find("k_ele")
@@ -257,7 +282,8 @@ def parse_jmdict(path: Path, kanji_levels: dict[str, dict]):
             continue
         meaning = gloss_el.text
 
-        has_priority = bool(elem.xpath("k_ele/ke_pri | r_ele/re_pri"))
+        pri_tags = [e.text for e in elem.xpath("k_ele/ke_pri | r_ele/re_pri") if e.text]
+        has_priority = bool(pri_tags)
 
         if k_ele is not None:
             keb_el = k_ele.find("keb")
@@ -276,7 +302,7 @@ def parse_jmdict(path: Path, kanji_levels: dict[str, dict]):
                 continue
             tier = "N5"
 
-        yield (kanji_form, reading, meaning, tier)
+        yield (kanji_form, reading, meaning, tier, frequency_rank(pri_tags))
         elem.clear()
 
 
@@ -306,8 +332,8 @@ def main() -> None:
     conn.executescript(SCHEMA)
 
     conn.executemany(
-        "INSERT INTO kanji (character, meanings, onyomi, kunyomi, jlpt_level, components) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO kanji (character, meanings, onyomi, kunyomi, jlpt_level, components, "
+        "frequency_rank) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 ch,
@@ -316,6 +342,7 @@ def main() -> None:
                 info["kunyomi"],
                 info["level"],
                 components_for_kanji(ch, decomp, all_info),
+                info["freq"],
             )
             for ch, info in kanji_levels.items()
         ],
@@ -326,23 +353,19 @@ def main() -> None:
     print("Parsing JMdict (this takes a minute, it's a big file)...")
     vocab_count = 0
     batch = []
-    for kanji_form, reading, meaning, tier in parse_jmdict(JMDICT_PATH, kanji_levels):
-        batch.append((kanji_form, reading, meaning, tier))
+    insert_vocab = (
+        "INSERT INTO vocab (kanji_form, reading, meaning, jlpt_level, frequency_rank) "
+        "VALUES (?, ?, ?, ?, ?)"
+    )
+    for row in parse_jmdict(JMDICT_PATH, kanji_levels):
+        batch.append(row)
         vocab_count += 1
         if len(batch) >= 5000:
-            conn.executemany(
-                "INSERT INTO vocab (kanji_form, reading, meaning, jlpt_level) "
-                "VALUES (?, ?, ?, ?)",
-                batch,
-            )
+            conn.executemany(insert_vocab, batch)
             conn.commit()
             batch.clear()
     if batch:
-        conn.executemany(
-            "INSERT INTO vocab (kanji_form, reading, meaning, jlpt_level) "
-            "VALUES (?, ?, ?, ?)",
-            batch,
-        )
+        conn.executemany(insert_vocab, batch)
         conn.commit()
     print(f"  wrote {vocab_count} vocab rows")
 

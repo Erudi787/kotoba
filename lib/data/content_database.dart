@@ -18,6 +18,10 @@ class Vocab extends Table {
   TextColumn get reading => text()(); // kana reading
   TextColumn get meaning => text()(); // primary English gloss
   TextColumn get jlptLevel => text()(); // 'N5' | 'N4'
+
+  /// JMdict's nfNN band (1 = the 500 most common words ... 48), or 49/50 for
+  /// words that are tagged common but have no band. New words are introduced
+  /// in ascending order of this; see tool/seed_db's frequency_rank().
   IntColumn get frequencyRank => integer().nullable()();
 }
 
@@ -34,6 +38,10 @@ class Kanji extends Table {
   /// tool/seed_db/README.md for how this is built and why it's phrased as
   /// components, not a causal "why" story.
   TextColumn get components => text()();
+
+  /// KANJIDIC2's newspaper-frequency rank, 1 = most common. New kanji are
+  /// introduced N5-before-N4, then by this.
+  IntColumn get frequencyRank => integer().nullable()();
 }
 
 @DriftDatabase(tables: [Vocab, Kanji])
@@ -56,7 +64,7 @@ class ContentDatabase extends _$ContentDatabase {
 /// [_isCurrentVersion], which discards a stale on-device copy of the asset
 /// before drift ever sees it. Bump both constants together; there is no
 /// in-place migration, the content DB is replaced wholesale.
-const _expectedContentSchemaVersion = 3;
+const _expectedContentSchemaVersion = 4;
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {

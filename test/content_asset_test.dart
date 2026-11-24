@@ -62,6 +62,27 @@ void main() {
     expect(kyuu.components.firstWhere((c) => c.character == '⺅').hasReading, isFalse);
   });
 
+  test('shipped asset has frequency ranks, so day one is common words', () async {
+    final vocab = await db.select(db.vocab).get();
+    final kanji = await db.select(db.kanji).get();
+    expect(vocab.every((v) => v.frequencyRank != null), isTrue);
+    expect(kanji.every((k) => k.frequencyRank != null), isTrue);
+
+    // The top frequency bands (1-3, the ~1,500 most common words) must hold real
+    // everyday vocabulary, and not the kana-alphabetical oddities (Tシャツ,
+    // あべこべ) that used to come first when new words went in raw id order.
+    String word(VocabData v) => v.kanjiForm ?? v.reading;
+    final common = vocab.where((v) => v.frequencyRank! <= 3).map(word).toSet();
+    expect(common, containsAll(['学校', '会社', '家族']));
+    // (Full-width Ｔ, as JMdict spells it.)
+    expect(common, isNot(contains('Ｔシャツ')));
+    expect(
+      vocab.firstWhere((v) => word(v) == 'Ｔシャツ').frequencyRank,
+      greaterThanOrEqualTo(49),
+      reason: 'a loanword with only a gai tag is "common but unbanded"',
+    );
+  });
+
   test('every shipped components value parses', () async {
     for (final k in await db.select(db.kanji).get()) {
       expect(() => KanjiFact.fromRow(k), returnsNormally, reason: k.character);

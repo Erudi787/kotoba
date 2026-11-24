@@ -78,4 +78,21 @@ Writes `../../assets/seed/content.sqlite` (schema matches
 column* (as with `components` moving from a string to JSON) means bumping
 `CONTENT_SCHEMA_VERSION` in this script and the matching
 `_expectedContentSchemaVersion` in `content_database.dart`, together, so
-on-device copies get replaced. Currently 3.
+on-device copies get replaced. Currently 4.
+
+## Introduction order (`frequency_rank`)
+
+The app introduces new cards by `frequency_rank`, ascending, so day one is
+everyday words rather than whatever happens to sort first.
+
+- **Vocab:** JMdict's `nfNN` priority tags split the ~24,000 most common words
+  into bands of 500 (`nf01` = top 500). `frequency_rank` is the best band an
+  entry has (1–48). Words tagged common but with no band get 49, and anything
+  else that just carries a priority tag gets 50. Granularity is therefore a
+  500-word band, not a strict per-word ranking; within a band the order is
+  JMdict's own (kana) order. Ordering ignores the N5/N4 tier on purpose: the
+  vocab tier is a heuristic, and N5-first would mean ~6,000 mostly uncommon
+  kana-only "N5" words before the first common N4 one.
+- **Kanji:** KANJIDIC2's `<freq>` (newspaper-frequency rank, 1 = most common).
+  Kanji keep N5-before-N4 (the legacy JLPT tag is a real signal there), then
+  by this rank.

@@ -261,23 +261,26 @@ class StudySession {
     );
   }
 
+  /// New words come most-common-first, across both JLPT tiers. The tier
+  /// itself is only a rough heuristic for vocab (see tool/seed_db), and
+  /// taking N5 strictly before N4 would mean working through ~6,000
+  /// mostly-uncommon "N5" words (every kana-only word with a priority tag
+  /// lands there) before the first genuinely common N4 one. Unranked words
+  /// go last; ties fall back to id.
   Future<List<VocabData>> _fetchNewVocab(Set<int> excluded, int count) async {
-    final result = <VocabData>[];
-    for (final tier in ['N5', 'N4']) {
-      final remaining = count - result.length;
-      if (remaining <= 0) break;
-      final query = content.select(content.vocab)
-        ..where((t) {
-          final tierMatch = t.jlptLevel.equals(tier);
-          return excluded.isEmpty ? tierMatch : tierMatch & t.id.isNotIn(excluded);
-        })
-        ..orderBy([(t) => OrderingTerm(expression: t.id)])
-        ..limit(remaining);
-      result.addAll(await query.get());
-    }
-    return result;
+    final query = content.select(content.vocab)
+      ..where((t) => excluded.isEmpty ? const Constant(true) : t.id.isNotIn(excluded))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.frequencyRank, nulls: NullsOrder.last),
+        (t) => OrderingTerm(expression: t.id),
+      ])
+      ..limit(count);
+    return query.get();
   }
 
+  /// The kanji set is small (284) and its tiers are real (KANJIDIC2's legacy
+  /// JLPT tag), so unlike vocab this stays N5 before N4, then most-common
+  /// first within a tier. Unranked kanji go last; ties fall back to id.
   Future<List<KanjiData>> _fetchNewKanji(Set<int> excluded, int count) async {
     final result = <KanjiData>[];
     for (final tier in ['N5', 'N4']) {
@@ -288,7 +291,10 @@ class StudySession {
           final tierMatch = t.jlptLevel.equals(tier);
           return excluded.isEmpty ? tierMatch : tierMatch & t.id.isNotIn(excluded);
         })
-        ..orderBy([(t) => OrderingTerm(expression: t.id)])
+        ..orderBy([
+          (t) => OrderingTerm(expression: t.frequencyRank, nulls: NullsOrder.last),
+          (t) => OrderingTerm(expression: t.id),
+        ])
         ..limit(remaining);
       result.addAll(await query.get());
     }

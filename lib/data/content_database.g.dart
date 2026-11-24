@@ -187,6 +187,10 @@ class VocabData extends DataClass implements Insertable<VocabData> {
   final String reading;
   final String meaning;
   final String jlptLevel;
+
+  /// JMdict's nfNN band (1 = the 500 most common words ... 48), or 49/50 for
+  /// words that are tagged common but have no band. New words are introduced
+  /// in ascending order of this; see tool/seed_db's frequency_rank().
   final int? frequencyRank;
   const VocabData({
     required this.id,
@@ -493,6 +497,17 @@ class $KanjiTable extends Kanji with TableInfo<$KanjiTable, KanjiData> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _frequencyRankMeta = const VerificationMeta(
+    'frequencyRank',
+  );
+  @override
+  late final GeneratedColumn<int> frequencyRank = GeneratedColumn<int>(
+    'frequency_rank',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -502,6 +517,7 @@ class $KanjiTable extends Kanji with TableInfo<$KanjiTable, KanjiData> {
     kunyomi,
     jlptLevel,
     components,
+    frequencyRank,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -566,6 +582,15 @@ class $KanjiTable extends Kanji with TableInfo<$KanjiTable, KanjiData> {
     } else if (isInserting) {
       context.missing(_componentsMeta);
     }
+    if (data.containsKey('frequency_rank')) {
+      context.handle(
+        _frequencyRankMeta,
+        frequencyRank.isAcceptableOrUnknown(
+          data['frequency_rank']!,
+          _frequencyRankMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -603,6 +628,10 @@ class $KanjiTable extends Kanji with TableInfo<$KanjiTable, KanjiData> {
         DriftSqlType.string,
         data['${effectivePrefix}components'],
       )!,
+      frequencyRank: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}frequency_rank'],
+      ),
     );
   }
 
@@ -625,6 +654,10 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
   /// tool/seed_db/README.md for how this is built and why it's phrased as
   /// components, not a causal "why" story.
   final String components;
+
+  /// KANJIDIC2's newspaper-frequency rank, 1 = most common. New kanji are
+  /// introduced N5-before-N4, then by this.
+  final int? frequencyRank;
   const KanjiData({
     required this.id,
     required this.character,
@@ -633,6 +666,7 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
     required this.kunyomi,
     required this.jlptLevel,
     required this.components,
+    this.frequencyRank,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -644,6 +678,9 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
     map['kunyomi'] = Variable<String>(kunyomi);
     map['jlpt_level'] = Variable<String>(jlptLevel);
     map['components'] = Variable<String>(components);
+    if (!nullToAbsent || frequencyRank != null) {
+      map['frequency_rank'] = Variable<int>(frequencyRank);
+    }
     return map;
   }
 
@@ -656,6 +693,9 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
       kunyomi: Value(kunyomi),
       jlptLevel: Value(jlptLevel),
       components: Value(components),
+      frequencyRank: frequencyRank == null && nullToAbsent
+          ? const Value.absent()
+          : Value(frequencyRank),
     );
   }
 
@@ -672,6 +712,7 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
       kunyomi: serializer.fromJson<String>(json['kunyomi']),
       jlptLevel: serializer.fromJson<String>(json['jlptLevel']),
       components: serializer.fromJson<String>(json['components']),
+      frequencyRank: serializer.fromJson<int?>(json['frequencyRank']),
     );
   }
   @override
@@ -685,6 +726,7 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
       'kunyomi': serializer.toJson<String>(kunyomi),
       'jlptLevel': serializer.toJson<String>(jlptLevel),
       'components': serializer.toJson<String>(components),
+      'frequencyRank': serializer.toJson<int?>(frequencyRank),
     };
   }
 
@@ -696,6 +738,7 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
     String? kunyomi,
     String? jlptLevel,
     String? components,
+    Value<int?> frequencyRank = const Value.absent(),
   }) => KanjiData(
     id: id ?? this.id,
     character: character ?? this.character,
@@ -704,6 +747,9 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
     kunyomi: kunyomi ?? this.kunyomi,
     jlptLevel: jlptLevel ?? this.jlptLevel,
     components: components ?? this.components,
+    frequencyRank: frequencyRank.present
+        ? frequencyRank.value
+        : this.frequencyRank,
   );
   KanjiData copyWithCompanion(KanjiCompanion data) {
     return KanjiData(
@@ -716,6 +762,9 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
       components: data.components.present
           ? data.components.value
           : this.components,
+      frequencyRank: data.frequencyRank.present
+          ? data.frequencyRank.value
+          : this.frequencyRank,
     );
   }
 
@@ -728,7 +777,8 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
           ..write('onyomi: $onyomi, ')
           ..write('kunyomi: $kunyomi, ')
           ..write('jlptLevel: $jlptLevel, ')
-          ..write('components: $components')
+          ..write('components: $components, ')
+          ..write('frequencyRank: $frequencyRank')
           ..write(')'))
         .toString();
   }
@@ -742,6 +792,7 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
     kunyomi,
     jlptLevel,
     components,
+    frequencyRank,
   );
   @override
   bool operator ==(Object other) =>
@@ -753,7 +804,8 @@ class KanjiData extends DataClass implements Insertable<KanjiData> {
           other.onyomi == this.onyomi &&
           other.kunyomi == this.kunyomi &&
           other.jlptLevel == this.jlptLevel &&
-          other.components == this.components);
+          other.components == this.components &&
+          other.frequencyRank == this.frequencyRank);
 }
 
 class KanjiCompanion extends UpdateCompanion<KanjiData> {
@@ -764,6 +816,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
   final Value<String> kunyomi;
   final Value<String> jlptLevel;
   final Value<String> components;
+  final Value<int?> frequencyRank;
   const KanjiCompanion({
     this.id = const Value.absent(),
     this.character = const Value.absent(),
@@ -772,6 +825,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
     this.kunyomi = const Value.absent(),
     this.jlptLevel = const Value.absent(),
     this.components = const Value.absent(),
+    this.frequencyRank = const Value.absent(),
   });
   KanjiCompanion.insert({
     this.id = const Value.absent(),
@@ -781,6 +835,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
     required String kunyomi,
     required String jlptLevel,
     required String components,
+    this.frequencyRank = const Value.absent(),
   }) : character = Value(character),
        meanings = Value(meanings),
        onyomi = Value(onyomi),
@@ -795,6 +850,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
     Expression<String>? kunyomi,
     Expression<String>? jlptLevel,
     Expression<String>? components,
+    Expression<int>? frequencyRank,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -804,6 +860,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
       if (kunyomi != null) 'kunyomi': kunyomi,
       if (jlptLevel != null) 'jlpt_level': jlptLevel,
       if (components != null) 'components': components,
+      if (frequencyRank != null) 'frequency_rank': frequencyRank,
     });
   }
 
@@ -815,6 +872,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
     Value<String>? kunyomi,
     Value<String>? jlptLevel,
     Value<String>? components,
+    Value<int?>? frequencyRank,
   }) {
     return KanjiCompanion(
       id: id ?? this.id,
@@ -824,6 +882,7 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
       kunyomi: kunyomi ?? this.kunyomi,
       jlptLevel: jlptLevel ?? this.jlptLevel,
       components: components ?? this.components,
+      frequencyRank: frequencyRank ?? this.frequencyRank,
     );
   }
 
@@ -851,6 +910,9 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
     if (components.present) {
       map['components'] = Variable<String>(components.value);
     }
+    if (frequencyRank.present) {
+      map['frequency_rank'] = Variable<int>(frequencyRank.value);
+    }
     return map;
   }
 
@@ -863,7 +925,8 @@ class KanjiCompanion extends UpdateCompanion<KanjiData> {
           ..write('onyomi: $onyomi, ')
           ..write('kunyomi: $kunyomi, ')
           ..write('jlptLevel: $jlptLevel, ')
-          ..write('components: $components')
+          ..write('components: $components, ')
+          ..write('frequencyRank: $frequencyRank')
           ..write(')'))
         .toString();
   }
@@ -1102,6 +1165,7 @@ typedef $$KanjiTableCreateCompanionBuilder =
       required String kunyomi,
       required String jlptLevel,
       required String components,
+      Value<int?> frequencyRank,
     });
 typedef $$KanjiTableUpdateCompanionBuilder =
     KanjiCompanion Function({
@@ -1112,6 +1176,7 @@ typedef $$KanjiTableUpdateCompanionBuilder =
       Value<String> kunyomi,
       Value<String> jlptLevel,
       Value<String> components,
+      Value<int?> frequencyRank,
     });
 
 class $$KanjiTableFilterComposer
@@ -1155,6 +1220,11 @@ class $$KanjiTableFilterComposer
 
   ColumnFilters<String> get components => $composableBuilder(
     column: $table.components,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get frequencyRank => $composableBuilder(
+    column: $table.frequencyRank,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -1202,6 +1272,11 @@ class $$KanjiTableOrderingComposer
     column: $table.components,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get frequencyRank => $composableBuilder(
+    column: $table.frequencyRank,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$KanjiTableAnnotationComposer
@@ -1233,6 +1308,11 @@ class $$KanjiTableAnnotationComposer
 
   GeneratedColumn<String> get components => $composableBuilder(
     column: $table.components,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get frequencyRank => $composableBuilder(
+    column: $table.frequencyRank,
     builder: (column) => column,
   );
 }
@@ -1275,6 +1355,7 @@ class $$KanjiTableTableManager
                 Value<String> kunyomi = const Value.absent(),
                 Value<String> jlptLevel = const Value.absent(),
                 Value<String> components = const Value.absent(),
+                Value<int?> frequencyRank = const Value.absent(),
               }) => KanjiCompanion(
                 id: id,
                 character: character,
@@ -1283,6 +1364,7 @@ class $$KanjiTableTableManager
                 kunyomi: kunyomi,
                 jlptLevel: jlptLevel,
                 components: components,
+                frequencyRank: frequencyRank,
               ),
           createCompanionCallback:
               ({
@@ -1293,6 +1375,7 @@ class $$KanjiTableTableManager
                 required String kunyomi,
                 required String jlptLevel,
                 required String components,
+                Value<int?> frequencyRank = const Value.absent(),
               }) => KanjiCompanion.insert(
                 id: id,
                 character: character,
@@ -1301,6 +1384,7 @@ class $$KanjiTableTableManager
                 kunyomi: kunyomi,
                 jlptLevel: jlptLevel,
                 components: components,
+                frequencyRank: frequencyRank,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

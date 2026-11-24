@@ -273,6 +273,12 @@ void main() {
 
     expect(find.text('Session done'), findsOneWidget);
 
+    // First-ever session today: the streak must already read 1 on this
+    // screen (it used to stay at the launch-time 0 until the next launch).
+    expect(find.text('Day streak'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget, reason: 'the Again count, not the streak');
+
     final cards = await app.select(app.reviewCards).get();
     expect(cards, hasLength(2));
     expect(cards.every((c) => c.reps == 1), isTrue);

@@ -173,6 +173,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
     await Future.wait([graded, Future.delayed(_flashHold)]);
     if (!mounted) return;
 
+    // The streak comes from review_logs, which this grade just wrote to --
+    // recompute so the flame lights as soon as today's first review lands
+    // (and the session-complete screen shows the right count), rather than
+    // only after the next launch.
+    final streak = await _session.streak();
+    if (!mounted) return;
+    _streak = streak;
+
     final start = _sessionStart;
     final elapsed = start == null ? Duration.zero : DateTime.now().difference(start);
     final nextIndex = _index + 1;
