@@ -92,6 +92,43 @@ void main() {
     expect(find.text('New word'), findsOneWidget, reason: 'day (kanji word) starts on the walkthrough');
   });
 
+  testWidgets('the close button leaves a session mid-way, back to Home, losing nothing', (tester) async {
+    await seedContent();
+    await openHome(tester);
+    await tester.tap(find.text("Start today's session"));
+    await tester.pumpAndSettle();
+    expect(find.text('New word'), findsOneWidget);
+
+    // On the walkthrough, before anything has been rated.
+    await tester.tap(find.byTooltip('Back to Home'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ready when you are'), findsOneWidget);
+    expect(find.text("Start today's session"), findsOneWidget);
+    expect(await app.select(app.reviewCards).get(), isEmpty, reason: 'nothing was rated');
+
+    // And the same from a card, after rating one: that rating is kept.
+    await tester.tap(find.text("Start today's session"));
+    await tester.pumpAndSettle();
+    while (find.text('Start reviewing').evaluate().isEmpty) {
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Start reviewing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show answer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Got it'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Back to Home'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Done for today'), findsOneWidget);
+    expect(find.text('1 card reviewed.'), findsOneWidget);
+    expect(await app.select(app.reviewCards).get(), hasLength(1));
+  });
+
   testWidgets('finishing a session and tapping Done returns to a quiet "done" Home', (tester) async {
     await seedContent();
     await openHome(tester);

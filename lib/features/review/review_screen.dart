@@ -282,9 +282,16 @@ class _SessionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
       child: Row(
         children: [
+          // A way out mid-session. Nothing is lost: each card is saved the
+          // moment you rate it, and unrated cards simply come back next time.
+          IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'Back to Home',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
           Expanded(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(100),
