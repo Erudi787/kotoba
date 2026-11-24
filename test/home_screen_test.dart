@@ -1,5 +1,8 @@
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'dart:ui' show Size;
+
+import 'package:flutter/material.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kotoba/data/app_database.dart';
@@ -100,6 +103,115 @@ void main() {
     expect(find.text('In your deck'), findsOneWidget);
     expect(find.text('Next review'), findsOneWidget);
     expect(find.text('in 3 days'), findsOneWidget);
+  });
+
+  testWidgets('the week row marks studied days with a check and others as empty rings', (tester) async {
+    await seedContent();
+    final cardId = await app.into(app.reviewCards).insert(
+          ReviewCardsCompanion.insert(
+            contentType: 'vocab',
+            contentId: 1,
+            due: Value(DateTime.now().add(const Duration(days: 5))),
+          ),
+        );
+    // Studied today only.
+    await app.into(app.reviewLogs).insert(
+          ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0),
+        );
+    await openHome(tester);
+
+    expect(find.byKey(const ValueKey('dot-studied')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dot-idle')), findsNWidgets(6));
+  });
+
+  testWidgets('a fresh app shows seven empty rings and no recap section', (tester) async {
+    await seedContent();
+    await openHome(tester);
+
+    expect(find.byKey(const ValueKey('dot-studied')), findsNothing);
+    expect(find.byKey(const ValueKey('dot-idle')), findsNWidgets(7));
+    expect(find.text('MET TODAY'), findsNothing);
+  });
+
+  testWidgets('words met for the first time today are recapped on Home', (tester) async {
+    await seedContent();
+    final cardId = await app.into(app.reviewCards).insert(
+          ReviewCardsCompanion.insert(
+            contentType: 'vocab',
+            contentId: 1,
+            due: Value(DateTime.now().add(const Duration(days: 3))),
+          ),
+        );
+    await app.into(app.reviewLogs).insert(
+          ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0),
+        );
+    await openHome(tester);
+
+    expect(find.text('MET TODAY'), findsOneWidget);
+    expect(find.text('日'), findsOneWidget);
+    expect(find.text('day'), findsOneWidget);
+  });
+
+  testWidgets('a long list of new words is trimmed with a "+N more"', (tester) async {
+    for (var i = 1; i <= 9; i++) {
+      await content.into(content.vocab).insert(
+            VocabCompanion.insert(
+              kanjiForm: Value('語$i'),
+              reading: 'ご$i',
+              meaning: 'word $i',
+              jlptLevel: 'N5',
+            ),
+          );
+      final cardId = await app.into(app.reviewCards).insert(
+            ReviewCardsCompanion.insert(
+              contentType: 'vocab',
+              contentId: i,
+              due: Value(DateTime.now().add(const Duration(days: 3))),
+            ),
+          );
+      await app.into(app.reviewLogs).insert(
+            ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0),
+          );
+    }
+    await openHome(tester);
+
+    expect(find.text('+3 more'), findsOneWidget);
+  });
+
+  testWidgets('a crowded Home at phone size and 2x text scale scrolls instead of overflowing', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(() {
+      tester.view.reset();
+      tester.platformDispatcher.clearAllTestValues();
+    });
+
+    for (var i = 1; i <= 9; i++) {
+      await content.into(content.vocab).insert(
+            VocabCompanion.insert(
+              kanjiForm: Value('語$i'),
+              reading: 'ご$i',
+              meaning: 'a rather long English meaning number $i',
+              jlptLevel: 'N5',
+            ),
+          );
+      final cardId = await app.into(app.reviewCards).insert(
+            ReviewCardsCompanion.insert(
+              contentType: 'vocab',
+              contentId: i,
+              due: Value(DateTime.now().add(const Duration(days: 3))),
+            ),
+          );
+      await app.into(app.reviewLogs).insert(
+            ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0),
+          );
+    }
+    await openHome(tester);
+
+    expect(tester.takeException(), isNull, reason: 'no RenderFlex overflow');
+    expect(find.text('Done for today'), findsOneWidget);
+    expect(find.text('Next review'), findsOneWidget, reason: 'strip is still in the tree, reachable by scrolling');
   });
 
   testWidgets('an empty app still shows the strip with calm placeholders', (tester) async {

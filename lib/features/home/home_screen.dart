@@ -52,21 +52,177 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: summary == null
             ? const Center(child: CircularProgressIndicator())
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-                child: Column(
-                  children: [
-                    _TopBar(streak: summary.streak),
-                    Expanded(
-                      child: Center(
-                        child: _TodayCard(summary: summary, onStart: _startSession),
+            // Scrollable so the extra sections can never overflow at large
+            // font sizes; ConstrainedBox + IntrinsicHeight keep the middle
+            // card vertically centred when everything fits.
+            : LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight - 48),
+                    child: IntrinsicHeight(
+                      child: Column(
+                        children: [
+                          _TopBar(streak: summary.streak),
+                          const SizedBox(height: 20),
+                          _WeekRow(recentDays: summary.recentDays, now: DateTime.now()),
+                          Expanded(
+                            child: Center(
+                              child: _TodayCard(summary: summary, onStart: _startSession),
+                            ),
+                          ),
+                          if (summary.metToday.isNotEmpty) ...[
+                            _MetToday(words: summary.metToday),
+                            const SizedBox(height: 16),
+                          ],
+                          _TodayStrip(summary: summary),
+                        ],
                       ),
                     ),
-                    _TodayStrip(summary: summary),
-                  ],
+                  ),
                 ),
               ),
       ),
+    );
+  }
+}
+
+/// The last week at a glance, today on the right. A day you studied is a
+/// filled dot with a check; a day you didn't is just an empty ring. Misses
+/// are never marked as failures: the streak dims, it never punishes.
+class _WeekRow extends StatelessWidget {
+  final List<bool> recentDays;
+  final DateTime now;
+
+  const _WeekRow({required this.recentDays, required this.now});
+
+  static const _initials = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final days = recentDays.length;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (var i = 0; i < days; i++)
+          _DayDot(
+            studied: recentDays[i],
+            isToday: i == days - 1,
+            initial: _initials[
+                DateTime(now.year, now.month, now.day - (days - 1 - i)).weekday - 1],
+            theme: theme,
+          ),
+      ],
+    );
+  }
+}
+
+class _DayDot extends StatelessWidget {
+  final bool studied;
+  final bool isToday;
+  final String initial;
+  final ThemeData theme;
+
+  const _DayDot({
+    required this.studied,
+    required this.isToday,
+    required this.initial,
+    required this.theme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = theme.colorScheme;
+    return Semantics(
+      label: '${isToday ? 'Today' : initial}: ${studied ? 'studied' : 'not studied'}',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          Container(
+            key: ValueKey(studied ? 'dot-studied' : 'dot-idle'),
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: studied ? scheme.primary : null,
+              border: studied
+                  ? null
+                  : Border.all(
+                      color: isToday ? scheme.primary : scheme.outlineVariant,
+                      width: isToday ? 2 : 1.5,
+                    ),
+            ),
+            child: studied ? Icon(Icons.check, size: 18, color: scheme.onPrimary) : null,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            initial,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: isToday ? scheme.onSurface : scheme.onSurfaceVariant,
+              fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// New words and kanji you met for the first time today, as a quick recap.
+class _MetToday extends StatelessWidget {
+  final List<MetWord> words;
+
+  const _MetToday({required this.words});
+
+  static const _shown = 6;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final extra = words.length - _shown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('MET TODAY', style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final w in words.take(_shown))
+              Container(
+                constraints: const BoxConstraints(maxWidth: 220),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                  borderRadius: BorderRadius.circular(100),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(w.headword, style: theme.textTheme.titleSmall),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        w.meaning,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (extra > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text('+$extra more', style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -161,13 +317,28 @@ class _TopBar extends StatelessWidget {
     final color = streak.activeToday ? theme.colorScheme.primary : theme.colorScheme.outline;
     return Row(
       children: [
-        Text('kotoba', style: theme.textTheme.titleLarge),
-        const SizedBox(width: 6),
-        Text(
-          '言葉',
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        // Shrinks rather than overflows at large system font sizes.
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('kotoba', style: theme.textTheme.titleLarge),
+                  const SizedBox(width: 6),
+                  Text(
+                    '言葉',
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
         Semantics(
           label: 'Streak: ${streak.count} ${streak.count == 1 ? 'day' : 'days'}',
           excludeSemantics: true,

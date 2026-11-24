@@ -225,6 +225,68 @@ void main() {
       expect(s.nextDue, DateTime(2026, 6, 20));
     });
 
+    Future<int> cardWith(String type, int contentId, List<DateTime> logTimes) async {
+      final cardId = await app.into(app.reviewCards).insert(
+            ReviewCardsCompanion.insert(contentType: type, contentId: contentId),
+          );
+      for (final t in logTimes) {
+        await app.into(app.reviewLogs).insert(
+              ReviewLogsCompanion.insert(cardId: cardId, rating: 3, elapsedDaysSincePrior: 0)
+                  .copyWith(reviewedAt: Value(t)),
+            );
+      }
+      return cardId;
+    }
+
+    test('recentDays marks the last 7 days you studied, oldest first, today last', () async {
+      // now is Mon 15 Jun: the window is Tue 9 .. Mon 15.
+      await cardWith('vocab', 1, [
+        DateTime(2026, 6, 15, 9), // today
+        DateTime(2026, 6, 13, 20), // two days ago
+        DateTime(2026, 6, 8, 12), // 7 days ago: outside the window
+      ]);
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.recentDays, [false, false, false, false, true, false, true]);
+    });
+
+    test('recentDays is all false before any review', () async {
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.recentDays, List.filled(7, false));
+    });
+
+    test('metToday lists cards whose first review was today, in order', () async {
+      await seedVocab('語', 'ご', 'word'); // vocab id 1
+      await seedKanji('日'); // kanji id 1
+      await seedKanji('月'); // kanji id 2
+      // Seen yesterday and again today: reviewed, but not "met" today.
+      await cardWith('vocab', 1, [DateTime(2026, 6, 14, 10), DateTime(2026, 6, 15, 8)]);
+      // First ever review today, later one first in the clock order.
+      await cardWith('kanji', 2, [DateTime(2026, 6, 15, 9)]);
+      await cardWith('kanji', 1, [DateTime(2026, 6, 15, 10)]);
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.metToday.map((m) => m.headword), ['月', '日']);
+      expect(s.metToday.first.kind, ContentKind.kanji);
+      expect(s.metToday.first.meaning, 'meaning of 月');
+    });
+
+    test('metToday counts a card once even if it was rated twice today', () async {
+      await seedVocab('語', 'ご', 'word');
+      await cardWith('vocab', 1, [DateTime(2026, 6, 15, 9), DateTime(2026, 6, 15, 9, 30)]);
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.metToday, hasLength(1));
+    });
+
+    test('metToday is empty when nothing was reviewed today', () async {
+      await seedVocab('語', 'ご', 'word');
+      await cardWith('vocab', 1, [DateTime(2026, 6, 14, 10)]);
+
+      final s = await session.todaySummary(cap: 15, now: now);
+      expect(s.metToday, isEmpty);
+    });
+
     test('nextDue is null when nothing is scheduled ahead', () async {
       final s = await session.todaySummary(cap: 15, now: now);
       expect(s.nextDue, isNull);

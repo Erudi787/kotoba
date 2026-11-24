@@ -430,7 +430,81 @@ class StudySession {
       totalCards: reviewedVocab + reviewedKanji,
       nextDue: nextDue,
       streak: await streak(now: t),
+      recentDays: await _recentDays(t, weekDays),
+      metToday: await _metToday(t),
     );
+  }
+
+  /// Whether you studied on each of the last [days] days, oldest first and
+  /// ending with today. A missed day is just an empty slot, never a penalty.
+  Future<List<bool>> _recentDays(DateTime now, int days) async {
+    final first = DateTime(now.year, now.month, now.day - (days - 1));
+    final logs = await (app.select(app.reviewLogs)
+          ..where((l) => l.reviewedAt.isBiggerOrEqualValue(first)))
+        .get();
+    final studied = {
+      for (final l in logs) DateTime(l.reviewedAt.year, l.reviewedAt.month, l.reviewedAt.day),
+    };
+    return [
+      for (var i = 0; i < days; i++)
+        studied.contains(DateTime(first.year, first.month, first.day + i)),
+    ];
+  }
+
+  /// Words and kanji whose very first review was today, in the order you met
+  /// them (a card you've seen before and merely reviewed again doesn't count).
+  Future<List<MetWord>> _metToday(DateTime now) async {
+    final start = DateTime(now.year, now.month, now.day);
+    final todays = await (app.select(app.reviewLogs)
+          ..where((l) => l.reviewedAt.isBiggerOrEqualValue(start))
+          ..orderBy([(l) => OrderingTerm(expression: l.reviewedAt)]))
+        .get();
+    if (todays.isEmpty) return const [];
+
+    final ids = todays.map((l) => l.cardId).toSet();
+    final earlier = await (app.select(app.reviewLogs)
+          ..where((l) => l.cardId.isIn(ids) & l.reviewedAt.isSmallerThanValue(start)))
+        .get();
+    final seenBefore = earlier.map((l) => l.cardId).toSet();
+
+    final firstTimeIds = <int>[];
+    for (final l in todays) {
+      if (!seenBefore.contains(l.cardId) && !firstTimeIds.contains(l.cardId)) {
+        firstTimeIds.add(l.cardId);
+      }
+    }
+    if (firstTimeIds.isEmpty) return const [];
+
+    final cards = await (app.select(app.reviewCards)..where((c) => c.id.isIn(firstTimeIds))).get();
+    final byId = {for (final c in cards) c.id: c};
+
+    final met = <MetWord>[];
+    for (final id in firstTimeIds) {
+      final card = byId[id];
+      if (card == null) continue;
+      final word = await _metWordFor(card);
+      if (word != null) met.add(word);
+    }
+    return met;
+  }
+
+  Future<MetWord?> _metWordFor(ReviewCard card) async {
+    if (card.contentType == 'vocab') {
+      final v = await (content.select(content.vocab)..where((t) => t.id.equals(card.contentId)))
+          .getSingleOrNull();
+      return v == null
+          ? null
+          : MetWord(
+              kind: ContentKind.vocab,
+              headword: v.kanjiForm ?? v.reading,
+              meaning: v.meaning,
+            );
+    }
+    final k = await (content.select(content.kanji)..where((t) => t.id.equals(card.contentId)))
+        .getSingleOrNull();
+    return k == null
+        ? null
+        : MetWord(kind: ContentKind.kanji, headword: k.character, meaning: k.meanings);
   }
 
   Future<int> _count<T extends HasResultSet, D>(
@@ -457,6 +531,13 @@ class TodaySummary {
   final DateTime? nextDue;
   final StreakInfo streak;
 
+  /// Whether you studied on each of the last [weekDays] days, oldest first,
+  /// last entry = today.
+  final List<bool> recentDays;
+
+  /// Words and kanji you met for the first time today.
+  final List<MetWord> metToday;
+
   const TodaySummary({
     required this.dueCount,
     required this.newCount,
@@ -464,10 +545,24 @@ class TodaySummary {
     required this.totalCards,
     required this.nextDue,
     required this.streak,
+    required this.recentDays,
+    required this.metToday,
   });
 
   /// Nothing to review and nothing new to introduce.
   bool get isEmpty => dueCount == 0 && newCount == 0;
+}
+
+/// How many days the Home screen's recent-days row covers.
+const weekDays = 7;
+
+/// A word or kanji you met for the first time today.
+class MetWord {
+  final ContentKind kind;
+  final String headword;
+  final String meaning;
+
+  const MetWord({required this.kind, required this.headword, required this.meaning});
 }
 
 class StreakInfo {
