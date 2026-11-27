@@ -6,6 +6,7 @@ import '../../data/app_database.dart' show RecentLookup;
 import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
+import 'credits_screen.dart';
 import 'entry_screen.dart';
 import 'tag_labels.dart';
 
@@ -166,6 +167,12 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
         detail: 'Try 食べる, たべる or "umbrella". Entries show other ways to say it, '
             'from formal to casual to slang.',
         iconColor: muted,
+        action: TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const CreditsScreen()),
+          ),
+          child: const Text('Credits & licences'),
+        ),
       );
     }
     if (_hits.isEmpty) {

@@ -200,7 +200,16 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         (`test/app_database_migration_test.dart`). Revert SQL is in `app_database.dart`.
         Data access is `lib/data/dictionary_activity.dart`; it also has the study-list
         methods that the next item will use.
-  - [ ] Example sentences from Tatoeba (CC BY; needs an attribution screen).
+  - [x] Example sentences from Tatoeba (CC BY 2.0 FR): `tool/seed_db/build_sentences_db.py`
+        builds a separate `assets/seed/sentences.sqlite.gz` (61k sentences, 80k links to
+        28k entries; 3.9 MB gz), linked through the Tanaka Corpus word index so conjugated
+        forms count (食べよう → 食べる). Up to 5 per entry, checked-good examples first, then
+        shorter. Inflated next to the dictionary on first open and `ATTACH`ed to the same
+        connection (`DictionaryDatabase.examples()`); if that fails the dictionary still
+        opens, without examples. Entry page: "Examples" (3, then "Show N more", the word
+        highlighted in its conjugated form). New **Credits & licences** screen (JMdict /
+        KANJIDIC2 / KRADFILE under EDRDG CC BY-SA 4.0, Tatoeba under CC BY 2.0 FR), linked
+        from every entry's footer and the empty search screen; both licences require it.
   - [x] "Add to my study list" from any dictionary entry: a button under the entry header
         (undo in the confirmation; "Remove" until you've started studying it, after which
         it stays so review history isn't orphaned). Words already in the bundled N5/N4
@@ -208,6 +217,18 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         kind (`user`, `review_cards.content_type = 'user'`): added words queue **ahead of**
         bundled new words (oldest added first), get the same kanji breakdown, and count on
         Home and in "Met today". No schema change beyond v2.
+  - [x] **Quiz tab** (Home | Dictionary | Quiz; `lib/data/quiz.dart`,
+        `lib/features/quiz/quiz_screen.dart`): 10-question multiple-choice rounds over
+        cards you've met, weaker cards more likely. Kinds: meaning (word -> English), word
+        (English -> word), reading (among real-mistake lookalikes: がこう for がっこう,
+        voicing, long vowels, small ゃゅょ), fill the gap in a real Tatoeba sentence (only
+        sentences using the dictionary form), and formal/casual ("the humble way to say
+        'to say'", common words only, max 2 per round, not tied to a card). Practice, not
+        review: nothing logged, streak untouched; a **miss pulls that card forward** (due
+        now, FSRS state otherwise unchanged: `StudySession.pullForward`). Without the
+        dictionary it still runs (no sentence/register questions). Dictionary and Quiz
+        share one dictionary open (two first-run inflates would race on the same file),
+        and Home re-reads its counts when you return to it.
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.
 - [ ] **Phase 4** — listening cards, optional cloud sync.

@@ -23,7 +23,9 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('kotoba_dict_ui');
     final file = File('${tmp.path}/dictionary.sqlite');
     await DictionaryDatabase.inflate(File('assets/seed/dictionary.sqlite.gz').openRead(), file);
-    db = DictionaryDatabase.openFile(file.path);
+    final sentences = File('${tmp.path}/sentences.sqlite');
+    await DictionaryDatabase.inflate(File('assets/seed/sentences.sqlite.gz').openRead(), sentences);
+    db = DictionaryDatabase.openFile(file.path, sentencesPath: sentences.path);
   });
 
   tearDownAll(() {
@@ -211,6 +213,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('taberu'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Other ways to say it'), 300, scrollable: find.byType(Scrollable).last);
       expect(find.text('Other ways to say it'), findsOneWidget);
     });
 
@@ -298,6 +301,73 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Other ways to say it'), 300, scrollable: find.byType(Scrollable).last);
 
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('example sentences and credits', () {
+    Future<void> openSchool(WidgetTester tester, {double textScale = 1.0}) async {
+      await launch(tester, textScale: textScale);
+      await openTab(tester);
+      await search(tester, 'がっこう');
+      await tester.tap(find.descendant(of: find.byType(ListView), matching: find.text('学校')).first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an entry shows three examples with translations, and the rest on request', (tester) async {
+      await openSchool(tester);
+      final examples = find.text('Examples');
+      await tester.scrollUntilVisible(examples, 300, scrollable: find.byType(Scrollable).last);
+      expect(examples, findsOneWidget);
+
+      final sentences = db.examples(db.search('学校').firstWhere((h) => h.headword == '学校').id);
+      expect(sentences.length, greaterThan(3), reason: 'the test needs more than three to hide some');
+      for (final e in sentences.take(3)) {
+        await tester.scrollUntilVisible(find.text(e.english), 200, scrollable: find.byType(Scrollable).last);
+        expect(find.text(e.english), findsOneWidget);
+      }
+      expect(find.text(sentences[3].english), findsNothing);
+
+      final more = find.text('Show ${sentences.length - 3} more');
+      await tester.scrollUntilVisible(more, 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text(sentences[3].english), 200, scrollable: find.byType(Scrollable).last);
+      expect(find.text(sentences[3].english), findsOneWidget);
+    });
+
+    testWidgets('every entry credits its sources and links to the full credits', (tester) async {
+      await openSchool(tester);
+      final link = find.text('Credits & licences');
+      await tester.scrollUntilVisible(link, 400, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Tatoeba (CC BY 2.0 FR)'), findsOneWidget);
+
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.text('JMdict, KANJIDIC2 and KRADFILE'), findsOneWidget);
+      expect(find.text('Tatoeba'), findsOneWidget);
+    });
+
+    testWidgets('the credits are reachable from the empty search screen too', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await tester.tap(find.text('Credits & licences'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('CC BY 2.0 FR'), findsWidgets);
+    });
+
+    testWidgets('examples and credits fit at 2x text on a small screen', (tester) async {
+      await openSchool(tester, textScale: 2.0);
+      final link = find.text('Credits & licences');
+      await tester.scrollUntilVisible(link, 400, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.text('JMdict, KANJIDIC2 and KRADFILE'), findsOneWidget, reason: 'the credits page opened');
+      await tester.scrollUntilVisible(find.text('Tatoeba'), 300, scrollable: find.byType(Scrollable).last);
       expect(tester.takeException(), isNull);
     });
   });

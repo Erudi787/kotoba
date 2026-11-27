@@ -96,3 +96,31 @@ everyday words rather than whatever happens to sort first.
 - **Kanji:** KANJIDIC2's `<freq>` (newspaper-frequency rank, 1 = most common).
   Kanji keep N5-before-N4 (the legacy JLPT tag is a real signal there), then
   by this rank.
+
+## Example sentences (`build_sentences_db.py`)
+
+Builds `assets/seed/sentences.sqlite.gz`: Japanese sentences with English
+translations from [Tatoeba](https://tatoeba.org), licensed **CC BY 2.0 FR**
+(attribution required; the app's credits screen names Tatoeba and its
+contributors). Source files go in `tatoeba/` (gitignored):
+
+```
+mkdir -p tatoeba && cd tatoeba
+curl -fLO https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences.tsv.bz2   # ~3.4 MB
+curl -fLO https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2   # ~25 MB
+curl -fLO https://downloads.tatoeba.org/exports/per_language/jpn/jpn-eng_links.tsv.bz2   # ~1.5 MB
+curl -fLO https://downloads.tatoeba.org/exports/jpn_indices.tar.bz2                      # ~2.9 MB
+tar -xjf jpn_indices.tar.bz2
+cd .. && python3 build_sentences_db.py   # needs out/dictionary.sqlite: run build_dictionary_db.py first
+```
+
+Sentences are linked to dictionary entries through `jpn_indices.csv` (the
+Tanaka Corpus "B-lines"), which gives the dictionary form of every word in a
+sentence, conjugated ones included (`食べる{食べた}`), so verbs and adjectives
+get examples, not just nouns. Per entry: at most 5, sentences checked as good
+examples (`~`) first, then shorter ones; sentences over 40 characters are
+skipped. `jpn-eng_links` is not read by the builder (the index carries the
+English id) but is kept for reference. Output (2026-11): 28k entries with
+examples, 61k sentences, 8.5 MB raw / 3.9 MB gzipped. Changing its shape means
+bumping `SENTENCES_SCHEMA_VERSION` here and `sentencesSchemaVersion` in
+`lib/data/dictionary_database.dart` together.

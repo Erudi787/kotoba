@@ -18,6 +18,10 @@ import 'study_session.dart' show KanjiComponent;
 /// inflates the new asset.
 const dictionarySchemaVersion = 1;
 
+/// Same contract for the example sentences file: must equal
+/// SENTENCES_SCHEMA_VERSION in tool/seed_db/build_sentences_db.py.
+const sentencesSchemaVersion = 1;
+
 enum _PosKind { verb, adjective, noun, other }
 
 /// How the UI obtains the dictionary: [DictionaryDatabase.openFromAssets] in
@@ -26,6 +30,8 @@ typedef DictionaryLoader = Future<DictionaryDatabase> Function();
 
 const _assetPath = 'assets/seed/dictionary.sqlite.gz';
 const _fileName = 'kotoba_dictionary.sqlite';
+const _sentencesAssetPath = 'assets/seed/sentences.sqlite.gz';
+const _sentencesFileName = 'kotoba_sentences.sqlite';
 
 /// The offline dictionary: all of JMdict plus all of KANJIDIC2, built offline
 /// by tool/seed_db/build_dictionary_db.py.
@@ -40,11 +46,28 @@ class DictionaryDatabase {
   final Database _db;
   Map<String, String>? _tags;
 
-  DictionaryDatabase._(this._db);
+  /// Whether the example sentences file is attached (as schema `ex`).
+  final bool hasExamples;
 
-  /// Opens a ready-to-use (already inflated) dictionary file read-only.
-  factory DictionaryDatabase.openFile(String path) =>
-      DictionaryDatabase._(sqlite3.open(path, mode: OpenMode.readOnly));
+  DictionaryDatabase._(this._db, {required this.hasExamples});
+
+  /// Opens a ready-to-use (already inflated) dictionary file read-only, with
+  /// the example sentences file attached if [sentencesPath] is given. The
+  /// sentences live in their own file (built separately, from Tatoeba) but
+  /// are queried through this one connection.
+  factory DictionaryDatabase.openFile(String path, {String? sentencesPath}) {
+    final db = sqlite3.open(path, mode: OpenMode.readOnly);
+    var attached = false;
+    if (sentencesPath != null) {
+      try {
+        db.execute('ATTACH DATABASE ? AS ex', [sentencesPath]);
+        attached = true;
+      } on SqliteException {
+        // No examples is a smaller loss than no dictionary.
+      }
+    }
+    return DictionaryDatabase._(db, hasExamples: attached);
+  }
 
   /// Opens the on-device dictionary, first inflating it from the bundled
   /// asset if it's missing or from an older schema. The inflate is a few
@@ -54,17 +77,28 @@ class DictionaryDatabase {
     final dir = await getApplicationDocumentsDirectory();
     final file = File(p.join(dir.path, _fileName));
 
-    if (await file.exists() && !isCurrentVersion(file.path)) {
+    await _ensureInflated(_assetPath, file, dictionarySchemaVersion);
+
+    // Example sentences are optional: if they can't be prepared, the
+    // dictionary still opens, just without them.
+    String? sentencesPath;
+    try {
+      final sentences = File(p.join(dir.path, _sentencesFileName));
+      await _ensureInflated(_sentencesAssetPath, sentences, sentencesSchemaVersion);
+      sentencesPath = sentences.path;
+    } catch (_) {}
+
+    return DictionaryDatabase.openFile(file.path, sentencesPath: sentencesPath);
+  }
+
+  static Future<void> _ensureInflated(String asset, File file, int version) async {
+    if (await file.exists() && !isCurrentVersion(file.path, expected: version)) {
       await file.delete();
     }
     if (!await file.exists()) {
-      final data = await rootBundle.load(_assetPath);
-      await inflate(
-        Stream.value(Uint8List.sublistView(data)),
-        file,
-      );
+      final data = await rootBundle.load(asset);
+      await inflate(Stream.value(Uint8List.sublistView(data)), file);
     }
-    return DictionaryDatabase.openFile(file.path);
   }
 
   /// Inflates a gzipped dictionary stream to [dest]. Writes a `.part` file and
@@ -77,13 +111,13 @@ class DictionaryDatabase {
     await part.rename(dest.path);
   }
 
-  /// True if the SQLite file at [path] carries the current schema version.
-  static bool isCurrentVersion(String path) {
+  /// True if the SQLite file at [path] carries the [expected] schema version
+  /// (the dictionary's, unless told otherwise).
+  static bool isCurrentVersion(String path, {int expected = dictionarySchemaVersion}) {
     try {
       final db = sqlite3.open(path, mode: OpenMode.readOnly);
       try {
-        return db.select('PRAGMA user_version').first['user_version'] ==
-            dictionarySchemaVersion;
+        return db.select('PRAGMA user_version').first['user_version'] == expected;
       } finally {
         db.dispose();
       }
@@ -102,6 +136,43 @@ class DictionaryDatabase {
         for (final r in _db.select('SELECT code, description FROM tag'))
           r['code'] as String: r['description'] as String,
       };
+
+  /// The dictionary entry written [headword] and read [reading] (most common
+  /// first if several), or null. Links study-deck words, which only know their
+  /// spelling, to the dictionary.
+  int? entryIdFor(String headword, String reading) {
+    final rows = _db.select('''
+      SELECT e.id FROM entry e
+      WHERE e.id IN (SELECT entry_id FROM form WHERE text = ?1)
+        AND e.id IN (SELECT entry_id FROM form WHERE text = ?2)
+      ORDER BY e.common DESC, e.freq_rank
+      LIMIT 1''', [headword, reading]);
+    return rows.isEmpty ? null : rows.first['id'] as int;
+  }
+
+  // ------------------------------------------------------------ examples
+
+  /// Up to [limit] example sentences using entry [entryId], best first
+  /// (checked-good examples, then shorter ones). Empty if the entry has none
+  /// or the sentences file isn't available.
+  List<ExampleSentence> examples(int entryId, {int limit = 5}) {
+    if (!hasExamples) return const [];
+    final rows = _db.select('''
+      SELECT s.id, s.jp, s.en, x.surface
+      FROM ex.example x JOIN ex.sentence s ON s.id = x.sentence_id
+      WHERE x.entry_id = ?
+      ORDER BY x.rank
+      LIMIT ?''', [entryId, limit]);
+    return [
+      for (final r in rows)
+        ExampleSentence(
+          id: r['id'] as int,
+          japanese: r['jp'] as String,
+          english: r['en'] as String,
+          surface: r['surface'] as String,
+        ),
+    ];
+  }
 
   // -------------------------------------------------------------- search
 

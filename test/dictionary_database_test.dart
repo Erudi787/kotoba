@@ -18,7 +18,9 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('kotoba_dict_test');
     final file = File('${tmp.path}/dictionary.sqlite');
     await DictionaryDatabase.inflate(File('assets/seed/dictionary.sqlite.gz').openRead(), file);
-    db = DictionaryDatabase.openFile(file.path);
+    final sentences = File('${tmp.path}/sentences.sqlite');
+    await DictionaryDatabase.inflate(File('assets/seed/sentences.sqlite.gz').openRead(), sentences);
+    db = DictionaryDatabase.openFile(file.path, sentencesPath: sentences.path);
   });
 
   tearDownAll(() {
@@ -180,6 +182,49 @@ void main() {
     test('English searches that are not romaji are unchanged', () {
       expect(heads('eat').first, '食べる');
       expect(heads('school').first, '学校');
+    });
+  });
+
+  group('example sentences', () {
+    int idOf(String headword) => db.search(headword).firstWhere((h) => h.headword == headword).id;
+
+    test('the shipped sentences file carries the expected schema version', () {
+      expect(
+        DictionaryDatabase.isCurrentVersion('${tmp.path}/sentences.sqlite', expected: sentencesSchemaVersion),
+        isTrue,
+      );
+      expect(db.hasExamples, isTrue);
+    });
+
+    test('a common word has a few, each with an English translation', () {
+      final ex = db.examples(idOf('学校'));
+      expect(ex.length, inInclusiveRange(3, 5));
+      for (final e in ex) {
+        expect(e.japanese, contains('学校'));
+        expect(e.english, isNotEmpty);
+      }
+    });
+
+    test('verbs find their conjugated forms, with the form to highlight', () {
+      final ex = db.examples(idOf('食べる'));
+      expect(ex, isNotEmpty);
+      for (final e in ex) {
+        expect(e.japanese, contains(e.surface), reason: e.japanese);
+      }
+      expect(ex.map((e) => e.surface).toSet().length, greaterThan(1), reason: 'not only the dictionary form');
+    });
+
+    test('limit is respected, and an unknown entry has none', () {
+      expect(db.examples(idOf('学校'), limit: 2).length, 2);
+      expect(db.examples(-1), isEmpty);
+    });
+
+    test('without the sentences file the dictionary still works, just without examples', () {
+      final plain = DictionaryDatabase.openFile('${tmp.path}/dictionary.sqlite');
+      addTearDown(plain.close);
+      expect(plain.hasExamples, isFalse);
+      expect(plain.examples(idOf('学校')), isEmpty);
+      expect(plain.search('school'), isNotEmpty);
     });
   });
 

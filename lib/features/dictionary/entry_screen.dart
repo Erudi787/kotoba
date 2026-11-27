@@ -7,6 +7,7 @@ import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
 import '../../data/study_session.dart' show isKanjiChar;
+import 'credits_screen.dart';
 import 'dictionary_screen.dart' show RegisterChipStyle;
 import 'kanji_screen.dart';
 import 'tag_labels.dart';
@@ -33,12 +34,14 @@ class EntryScreen extends StatefulWidget {
 class _EntryScreenState extends State<EntryScreen> {
   late final DictionaryEntry? _entry;
   late final List<Alternative> _alternatives;
+  late final List<ExampleSentence> _examples;
 
   @override
   void initState() {
     super.initState();
     _entry = widget.db.entry(widget.entryId);
     _alternatives = _entry == null ? const [] : widget.db.alternativesFor(_entry);
+    _examples = _entry == null ? const [] : widget.db.examples(_entry.id);
     // Remember it for "Recent". Nothing waits on this, and a failure to save
     // history must never stop you reading the entry.
     if (_entry != null) unawaited(widget.activity.recordLookup(_entry).catchError((_) {}));
@@ -66,6 +69,10 @@ class _EntryScreenState extends State<EntryScreen> {
                     previous: s.index == 0 ? null : entry.senses[s.index - 1],
                     descriptions: widget.db.tagDescriptions,
                   ),
+                if (_examples.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  _ExamplesSection(examples: _examples),
+                ],
                 if (_alternatives.isNotEmpty) ...[
                   const SizedBox(height: 24),
                   _AlternativesSection(
@@ -74,6 +81,8 @@ class _EntryScreenState extends State<EntryScreen> {
                     alternatives: _alternatives,
                   ),
                 ],
+                const SizedBox(height: 32),
+                const _SourcesFooter(),
               ],
             ),
     );
@@ -471,6 +480,103 @@ class _AlternativesSection extends StatelessWidget {
                 ),
               ),
           ],
+      ],
+    );
+  }
+}
+
+/// Real sentences using the word (Tatoeba), the word itself highlighted in
+/// whatever form it takes. Three at first; the rest on request, so the page
+/// doesn't become a wall of text.
+class _ExamplesSection extends StatefulWidget {
+  final List<ExampleSentence> examples;
+
+  const _ExamplesSection({required this.examples});
+
+  @override
+  State<_ExamplesSection> createState() => _ExamplesSectionState();
+}
+
+class _ExamplesSectionState extends State<_ExamplesSection> {
+  static const _initial = 3;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final shown = _all ? widget.examples : widget.examples.take(_initial).toList();
+    final hidden = widget.examples.length - shown.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Examples', style: theme.textTheme.titleLarge),
+        for (final e in shown)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  highlighted(e.japanese, e.surface,
+                      TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w600)),
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(e.english, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+              ],
+            ),
+          ),
+        if (hidden > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: TextButton(
+              onPressed: () => setState(() => _all = true),
+              child: Text('Show $hidden more'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// [text] with the first occurrence of [word] in [style]; unchanged if [word]
+/// isn't in it verbatim.
+TextSpan highlighted(String text, String word, TextStyle style) {
+  final at = word.isEmpty ? -1 : text.indexOf(word);
+  if (at < 0) return TextSpan(text: text);
+  return TextSpan(children: [
+    TextSpan(text: text.substring(0, at)),
+    TextSpan(text: word, style: style),
+    TextSpan(text: text.substring(at + word.length)),
+  ]);
+}
+
+/// Attribution the data licences ask for, on every entry, linking to the full
+/// credits.
+class _SourcesFooter extends StatelessWidget {
+  const _SourcesFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(),
+        Text(
+          'Dictionary: JMdict and KANJIDIC2 (EDRDG, CC BY-SA 4.0). '
+          'Example sentences: Tatoeba (CC BY 2.0 FR).',
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const CreditsScreen()),
+          ),
+          child: const Text('Credits & licences'),
+        ),
       ],
     );
   }

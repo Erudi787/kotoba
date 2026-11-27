@@ -339,6 +339,32 @@ class StudySession {
     return result;
   }
 
+  /// Every card you've started learning, as study items with their current
+  /// state (what the quiz draws on). Cards whose content has gone are skipped.
+  Future<List<StudyItem>> metItems() async {
+    final rows = await app.select(app.reviewCards).get();
+    final items = <StudyItem>[];
+    for (final row in rows) {
+      final item = await _fromReviewCard(row);
+      if (item != null) items.add(item);
+    }
+    return items;
+  }
+
+  /// Makes [item]'s card due now if it was scheduled later: a quiz miss is a
+  /// sign it needs another look soon. Nothing else about the card changes,
+  /// and no review is logged (a quiz isn't a review and doesn't touch the
+  /// streak). No-op for a card that's already due or doesn't exist.
+  Future<void> pullForward(StudyItem item, {DateTime? now}) async {
+    final t = now ?? DateTime.now();
+    await (app.update(app.reviewCards)
+          ..where((c) =>
+              c.contentType.equals(item.contentTypeLabel) &
+              c.contentId.equals(item.contentId) &
+              c.due.isBiggerThanValue(t)))
+        .write(ReviewCardsCompanion(due: Value(t)));
+  }
+
   /// Grades [item], updates its FSRS state, and persists both the card
   /// state and a review log row.
   Future<CardState> grade(StudyItem item, Rating rating, {DateTime? now}) async {

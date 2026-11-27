@@ -13,7 +13,11 @@ class HomeScreen extends StatefulWidget {
   final ContentDatabase contentDb;
   final AppDatabase appDb;
 
-  const HomeScreen({super.key, required this.contentDb, required this.appDb});
+  /// Fires when Home is shown again after another tab, so the counts are
+  /// re-read (other tabs can change them).
+  final Listenable? shown;
+
+  const HomeScreen({super.key, required this.contentDb, required this.appDb, this.shown});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -27,7 +31,14 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _session = StudySession(content: widget.contentDb, app: widget.appDb);
+    widget.shown?.addListener(_refresh);
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    widget.shown?.removeListener(_refresh);
+    super.dispose();
   }
 
   Future<void> _refresh() async {

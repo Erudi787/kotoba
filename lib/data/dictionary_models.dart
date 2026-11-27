@@ -68,6 +68,24 @@ class Alternative {
   });
 }
 
+/// A real sentence using a word, with its English translation, from Tatoeba
+/// (CC BY 2.0 FR). [surface] is the word as it appears in [japanese]
+/// (conjugated: 食べた for 食べる), for highlighting; it may not be found
+/// verbatim, in which case nothing is highlighted.
+class ExampleSentence {
+  final int id;
+  final String japanese;
+  final String english;
+  final String surface;
+
+  const ExampleSentence({
+    required this.id,
+    required this.japanese,
+    required this.english,
+    required this.surface,
+  });
+}
+
 /// One line in a list of search results.
 class SearchHit {
   final int id;
