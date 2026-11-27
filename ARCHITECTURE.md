@@ -144,8 +144,10 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         `学校`, `会社`..., not `Ｔシャツ`. Granularity is 500 words per band; within a band
         it's JMdict's kana order.
   - [x] Streak refreshes after each review (flame lights, complete screen is right).
-  - [x] Release build verified (`flutter build apk --release`, 9.4 MB, signed with the same
-        debug key as the debug build so it installs over it in place and keeps your data).
+  - [x] Release build verified (`flutter build apk --release --target-platform android-arm64`,
+        9.4 MB, signed with the same debug key as the debug build so it installs over it in
+        place and keeps your data). Without `--target-platform` you get a universal APK with
+        three ABIs' native libraries (~14 MB more; 52.3 MB vs 38.6 MB with the dictionary).
   - [x] Release build installed on the phone (2026-11-24), over the debug build in place.
   - [ ] Use it daily for a week before starting Phase 2.
   - [ ] No app icon / launch screen polish yet (still the Flutter default)

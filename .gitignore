@@ -49,4 +49,5 @@ app.*.map.json
 tool/seed_db/JMdict_e*
 tool/seed_db/kanjidic2.xml*
 tool/seed_db/kradfile*
+tool/seed_db/tatoeba/
 tool/seed_db/out/
