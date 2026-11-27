@@ -4,7 +4,7 @@ import 'dart:ui' show Size;
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart' show MaterialApp, NavigationBar, Scaffold, OutlinedButton, Scrollable;
+import 'package:flutter/material.dart' show ButtonStyleButton, Icons, MaterialApp, NavigationBar, OutlinedButton, Scaffold, Scrollable, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kotoba/core/fsrs.dart';
@@ -12,6 +12,7 @@ import 'package:kotoba/data/app_database.dart';
 import 'package:kotoba/data/content_database.dart';
 import 'package:kotoba/data/dictionary_database.dart';
 import 'package:kotoba/data/quiz.dart';
+import 'package:kotoba/data/quiz_hints.dart';
 import 'package:kotoba/data/study_session.dart';
 import 'package:kotoba/features/quiz/quiz_screen.dart';
 import 'package:kotoba/main.dart';
@@ -129,7 +130,7 @@ void main() {
   testWidgets('with no words met yet it says to do a review first', (tester) async {
     await launchQuiz(tester);
     await start(tester);
-    expect(find.text('Meet a few words first'), findsOneWidget);
+    expect(find.text('Not enough words for this yet'), findsOneWidget);
   });
 
   testWidgets('a full round answered right ends at 10 / 10', (tester) async {
@@ -206,6 +207,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 / 10'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('hints', () {
+    final hintButton = find.byKey(const ValueKey('quiz-hint'));
+    Finder hintCount(String n) => find.descendant(of: hintButton, matching: find.text(n));
+    List<OutlinedButton> crossedOut(WidgetTester tester) => tester
+        .widgetList<OutlinedButton>(find.byType(OutlinedButton))
+        .where((b) => b.onPressed == null)
+        .toList();
+
+    Future<void> tapHint(WidgetTester tester) async {
+      await tester.tap(hintButton);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the start screen says how many you have', (tester) async {
+      await tester.runAsync(meetEverything);
+      await launchQuiz(tester);
+      expect(find.textContaining('3 of 3 hints'), findsOneWidget);
+      expect(find.byIcon(Icons.lightbulb_outline), findsOneWidget);
+    });
+
+    testWidgets('a hint crosses out a wrong answer, never the right one, at most two per question', (tester) async {
+      await tester.runAsync(meetEverything);
+      final round = await launchQuiz(tester);
+      await start(tester);
+
+      await tapHint(tester);
+      expect(crossedOut(tester).length, 1);
+      expect(hintCount('2'), findsOneWidget, reason: 'the counter went down');
+      // The crossed-out option explains itself (and only that one, so far).
+      final q0 = round.first;
+      final shown = [
+        for (var i = 0; i < 4; i++)
+          if (i != q0.answer && find.text(q0.explanations[i]!).evaluate().isNotEmpty) i,
+      ];
+      expect(shown, hasLength(1));
+
+      await tapHint(tester);
+      expect(crossedOut(tester).length, 2);
+      // The right answer is still there to pick.
+      final right = tester.widget<OutlinedButton>(
+        find.ancestor(of: option(round.first.correctOption), matching: find.byType(OutlinedButton)),
+      );
+      expect(right.onPressed, isNotNull);
+
+      // No third hint on this question.
+      expect(tester.widget<ButtonStyleButton>(hintButton).onPressed, isNull);
+
+      await answer(tester, round.first.correctOption);
+      expect(find.text('Right!'), findsOneWidget);
+    });
+
+    testWidgets('with none left it says when the next one comes', (tester) async {
+      await tester.runAsync(meetEverything);
+      final round = await launchQuiz(tester);
+      await start(tester);
+      await tapHint(tester);
+      await tapHint(tester);
+      await answer(tester, round[0].correctOption);
+      await next(tester);
+      await tapHint(tester); // the third and last
+      expect(hintCount('0'), findsOneWidget);
+
+      await tapHint(tester);
+      expect(find.textContaining('No hints left'), findsOneWidget);
+      expect(find.textContaining('Next one in 15 min'), findsOneWidget);
+      expect(crossedOut(tester).length, 1, reason: 'nothing more was crossed out');
+    });
+
+    testWidgets('hints are remembered across rounds (and app restarts)', (tester) async {
+      await tester.runAsync(meetEverything);
+      await tester.runAsync(() => QuizHints(app).spend());
+      await launchQuiz(tester);
+      expect(find.textContaining('2 of 3 hints'), findsOneWidget);
+      expect(find.textContaining('Next one in 15 min'), findsOneWidget);
+    });
   });
 
   testWidgets('in the app: a Quiz tab, and Home re-reads its counts when you come back', (tester) async {

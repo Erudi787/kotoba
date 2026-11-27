@@ -229,6 +229,21 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         dictionary it still runs (no sentence/register questions). Dictionary and Quiz
         share one dictionary open (two first-run inflates would race on the same file),
         and Home re-reads its counts when you return to it.
+  - [x] Quiz hints: 💡 crosses out one wrong option (max 2 per question, so it narrows,
+        never answers), and the crossed-out option says why it's wrong ("That's 飲む
+        (のむ)", "Missing the small っ"); after answering, every option explains itself. Hold at most 3; a spent one returns every 15 min (computed from a
+        stored count + timestamp, no timer). Stored in the new **app database schema v3**
+        `settings` key/value table (additive; revert SQL in `app_database.dart`; v1->v3
+        and v2->v3 upgrades tested on real files).
+  - [x] Quiz modes, picked on the Quiz start screen and remembered (`settings`
+        `quiz.mode`): Mixed, Multiple choice (meaning/word/reading), Fill the gap
+        (sentences), Formal or casual (register only, no 2-per-round cap), **Matching**
+        (2 boards x 5 pairs: words to meanings, then kanji words to readings; a wrong pair
+        is a miss for that word; a hint matches a pair and shows why), **Typing** (type
+        the reading in kana or romaji, live kana preview; near misses say what's wrong via
+        the lookalike rules; a hint gives away the next sound, max 2, never the last).
+        Misses pull cards forward in every mode. `lib/data/quiz_formats.dart`,
+        `lib/features/quiz/{matching_view,typing_view,quiz_widgets}.dart`.
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.
 - [ ] **Phase 4** — listening cards, optional cloud sync.

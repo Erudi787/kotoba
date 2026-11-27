@@ -45,6 +45,7 @@ void main() {
     final v1 = raw.sqlite3.open(file.path);
     v1.execute('DROP TABLE recent_lookups');
     v1.execute('DROP TABLE user_words');
+    v1.execute('DROP TABLE settings');
     v1.execute('PRAGMA user_version = 1');
     v1.dispose();
   }
@@ -113,17 +114,48 @@ void main() {
     expect(await db.select(db.userWords).get(), hasLength(1));
 
     await db.close();
-    expect(userVersion(), 2);
-    expect(tables(), containsAll(['review_cards', 'review_logs', 'recent_lookups', 'user_words']));
+    expect(userVersion(), 3);
+    expect(tables(), containsAll(['review_cards', 'review_logs', 'recent_lookups', 'user_words', 'settings']));
   });
 
-  test('a brand-new install gets all four tables at v2', () async {
+  test('upgrading from v2 keeps the study list and recents, and adds settings', () async {
+    // A v2 file as the previous release leaves it: made by the app itself,
+    // with rows in every v2 table, then the settings table taken away.
+    final before = AppDatabase.forTesting(NativeDatabase(file));
+    await before.into(before.reviewCards).insert(ReviewCardsCompanion.insert(contentType: 'vocab', contentId: 42));
+    await before.into(before.recentLookups).insert(
+          RecentLookupsCompanion.insert(entryId: const Value(1), headword: '食', reading: 'しょく', meaning: 'eating'),
+        );
+    await before.into(before.userWords).insert(
+          UserWordsCompanion.insert(entryId: 9, headword: '抹茶', reading: 'まっちゃ', meaning: 'matcha'),
+        );
+    await before.close();
+    final v2 = raw.sqlite3.open(file.path);
+    v2.execute('DROP TABLE settings');
+    v2.execute('PRAGMA user_version = 2');
+    v2.dispose();
+    expect(tables(), isNot(contains('settings')));
+
+    final db = AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(db.close);
+    expect((await db.select(db.reviewCards).get()).single.contentId, 42);
+    expect((await db.select(db.recentLookups).get()).single.headword, '食');
+    expect((await db.select(db.userWords).get()).single.headword, '抹茶');
+
+    await db.into(db.settings).insert(SettingsCompanion.insert(key: 'k', value: 'v'));
+    expect((await db.select(db.settings).get()).single.value, 'v');
+
+    await db.close();
+    expect(userVersion(), 3);
+  });
+
+  test('a brand-new install gets every table at v3', () async {
     final db = AppDatabase.forTesting(NativeDatabase(file));
     await db.select(db.reviewCards).get(); // forces creation
     await db.close();
 
-    expect(userVersion(), 2);
-    expect(tables(), containsAll(['review_cards', 'review_logs', 'recent_lookups', 'user_words']));
+    expect(userVersion(), 3);
+    expect(tables(), containsAll(['review_cards', 'review_logs', 'recent_lookups', 'user_words', 'settings']));
   });
 
   test('a word can be on the study list only once', () async {

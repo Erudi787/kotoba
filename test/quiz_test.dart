@@ -98,14 +98,22 @@ void main() {
 
   group('readingLookalikes', () {
     test('the mistakes learners make, never the reading itself', () {
-      expect(readingLookalikes('がっこう'), containsAll(['がこう', 'がっこ']));
-      expect(readingLookalikes('こうこう'), contains('ここう'));
-      expect(readingLookalikes('かんじ'), contains('がんじ'));
-      expect(readingLookalikes('きょう'), contains('きよう'));
-      expect(readingLookalikes('いく'), contains('いっく'));
+      expect(readingLookalikes('がっこう').keys, containsAll(['がこう', 'がっこ']));
+      expect(readingLookalikes('こうこう').keys, contains('ここう'));
+      expect(readingLookalikes('かんじ').keys, contains('がんじ'));
+      expect(readingLookalikes('きょう').keys, contains('きよう'));
+      expect(readingLookalikes('いく').keys, contains('いっく'));
       for (final r in ['がっこう', 'こうこう', 'かんじ', 'きょう', 'たべる', 'せんせい']) {
-        expect(readingLookalikes(r), isNot(contains(r)), reason: r);
+        expect(readingLookalikes(r).keys, isNot(contains(r)), reason: r);
       }
+    });
+
+    test('each lookalike says what is wrong with it', () {
+      final l = readingLookalikes('がっこう');
+      expect(l['がこう'], contains('small っ'));
+      expect(l['がっこ'], contains('long vowel'));
+      expect(l['かっこう'], 'It is が here, not か');
+      expect(readingLookalikes('きょう')['きよう'], contains('Small ょ'));
     });
   });
 
@@ -122,7 +130,10 @@ void main() {
         expect(q.options.length, 4, reason: q.prompt);
         expect(q.options.toSet().length, 4, reason: '${q.prompt}: ${q.options}');
         expect(q.answer, inInclusiveRange(0, 3));
-        expect(q.optionNotes.length, 4);
+        expect(q.explanations.length, 4);
+        for (var i = 0; i < 4; i++) {
+          if (i != q.answer) expect(q.explanations[i], isNotEmpty, reason: 'every wrong option says what it is: ${q.prompt} ${q.options[i]}');
+        }
       }
     }
   });
@@ -220,12 +231,12 @@ void main() {
           expect(q.item, isNull, reason: 'the answer is not one of your cards');
           final answerId = dict.search(q.correctOption).firstWhere((h) => h.headword == q.correctOption).id;
           expect(dict.entry(answerId)!.common, isTrue, reason: 'answers are common words, not trivia');
-          expect(q.optionNotes.every((n) => n != null), isTrue);
+          expect(q.explanations.every((n) => n != null), isTrue);
           final asked = q.prompt.toLowerCase();
-          final correctNote = q.optionNotes[q.answer]!.toLowerCase().split(' ').first;
-          expect(asked, contains(correctNote), reason: '${q.prompt} / ${q.optionNotes}');
+          final correctNote = q.explanations[q.answer]!.toLowerCase().split(' ').first;
+          expect(asked, contains(correctNote), reason: '${q.prompt} / ${q.explanations}');
           for (var i = 0; i < 4; i++) {
-            if (i != q.answer) expect(q.optionNotes[i], isNot(q.optionNotes[q.answer]), reason: q.prompt);
+            if (i != q.answer) expect(q.explanations[i], isNot(q.explanations[q.answer]), reason: q.prompt);
           }
         }
       }

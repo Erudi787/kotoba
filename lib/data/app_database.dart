@@ -71,7 +71,18 @@ class UserWords extends Table {
   DateTimeColumn get addedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
-@DriftDatabase(tables: [ReviewCards, ReviewLogs, RecentLookups, UserWords])
+/// Small app state that isn't study data: quiz hints left and when they last
+/// refilled, later the quiz mode you picked. Plain key/value text, so adding a
+/// setting never needs another migration.
+class Settings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [ReviewCards, ReviewLogs, RecentLookups, UserWords, Settings])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
@@ -87,8 +98,12 @@ class AppDatabase extends _$AppDatabase {
   ///
   /// (Do that only after deleting any review_cards rows with content_type 'user',
   /// or they'd point at words that no longer exist.)
+  ///
+  /// v3 adds [Settings], also purely additive. To revert by hand:
+  ///
+  ///     DROP TABLE settings; PRAGMA user_version = 2;
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -97,6 +112,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 2) {
             await m.createTable(recentLookups);
             await m.createTable(userWords);
+          }
+          if (from < 3) {
+            await m.createTable(settings);
           }
         },
       );
