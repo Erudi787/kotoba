@@ -291,7 +291,10 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         be a few minutes late). Asks notification permission when turned on (Android 13+).
         Android: core library desugaring enabled, boot/update receivers +
         RECEIVE_BOOT_COMPLETED in the manifest so it survives a restart. A no-op off Android.
-  - [ ] Struggling-word (leech) handling.
+  - [x] Tricky words (cards with 3+ misses, `strugglingLapses`): listed on Home (most
+        missed first, max 5); on review they carry a "Tricky word" badge and, once revealed,
+        show the kanji they're built from and an example sentence (when the dictionary is
+        ready). The card body now scrolls so the extra help never overflows.
   - [ ] Kanji stroke order (KanjiVG; ask before downloading).
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.

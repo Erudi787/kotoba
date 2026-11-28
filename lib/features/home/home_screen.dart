@@ -129,6 +129,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             _MetToday(words: summary.metToday),
                             const SizedBox(height: 16),
                           ],
+                          if (summary.struggling.isNotEmpty) ...[
+                            _MetToday(
+                              words: summary.struggling,
+                              title: 'TRICKY WORDS',
+                              note: 'These get extra help (kanji and a sentence) when they come up.',
+                            ),
+                            const SizedBox(height: 16),
+                          ],
                           _TodayStrip(summary: summary),
                         ],
                       ),
@@ -226,8 +234,10 @@ class _DayDot extends StatelessWidget {
 /// New words and kanji you met for the first time today, as a quick recap.
 class _MetToday extends StatelessWidget {
   final List<MetWord> words;
+  final String title;
+  final String? note;
 
-  const _MetToday({required this.words});
+  const _MetToday({required this.words, this.title = 'MET TODAY', this.note});
 
   static const _shown = 6;
 
@@ -239,7 +249,8 @@ class _MetToday extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('MET TODAY', style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+        Text(title, style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+        if (note != null) Text(note!, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,

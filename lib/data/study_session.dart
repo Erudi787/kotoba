@@ -77,6 +77,12 @@ class KanjiFact {
 /// the app database (`user_words`), not the bundled content database.
 enum ContentKind { vocab, kanji, user }
 
+/// Misses after which a card counts as struggling ("tricky").
+const strugglingLapses = 3;
+
+/// How many tricky words Home lists.
+const maxStruggling = 5;
+
 /// One reviewable item for the session: either a vocab word or a
 /// standalone kanji. [isNew] means it has no review_cards row yet, so the
 /// UI should show the learn walkthrough before the first graded rep.
@@ -105,6 +111,10 @@ class StudyItem {
   });
 
   /// What goes in `review_cards.content_type`.
+  /// A card you keep failing ([strugglingLapses]+ "Missed"): it gets extra
+  /// help (kanji breakdown and an example sentence) when it comes up.
+  bool get struggling => state.lapses >= strugglingLapses;
+
   String get contentTypeLabel => switch (kind) {
         ContentKind.vocab => 'vocab',
         ContentKind.kanji => 'kanji',
@@ -503,6 +513,7 @@ class StudySession {
       streak: await streak(now: t),
       recentDays: await _recentDays(t, weekDays),
       metToday: await _metToday(t),
+      struggling: await _struggling(),
     );
   }
 
@@ -557,6 +568,20 @@ class StudySession {
       if (word != null) met.add(word);
     }
     return met;
+  }
+
+  Future<List<MetWord>> _struggling() async {
+    final cards = await (app.select(app.reviewCards)
+          ..where((c) => c.lapses.isBiggerOrEqualValue(strugglingLapses))
+          ..orderBy([(c) => OrderingTerm.desc(c.lapses), (c) => OrderingTerm(expression: c.id)])
+          ..limit(maxStruggling))
+        .get();
+    final words = <MetWord>[];
+    for (final c in cards) {
+      final w = await _metWordFor(c);
+      if (w != null) words.add(w);
+    }
+    return words;
   }
 
   Future<MetWord?> _metWordFor(ReviewCard card) async {
@@ -616,6 +641,10 @@ class TodaySummary {
   /// Words and kanji you met for the first time today.
   final List<MetWord> metToday;
 
+  /// Your trickiest cards ([strugglingLapses]+ misses), most-missed first,
+  /// at most [maxStruggling].
+  final List<MetWord> struggling;
+
   const TodaySummary({
     required this.dueCount,
     required this.newCount,
@@ -625,6 +654,7 @@ class TodaySummary {
     required this.streak,
     required this.recentDays,
     required this.metToday,
+    this.struggling = const [],
   });
 
   /// Nothing to review and nothing new to introduce.

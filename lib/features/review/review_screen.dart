@@ -273,6 +273,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       case _Phase.reviewing:
         content = _StudyView(
           item: _current,
+          example: _current.struggling ? _exampleFor(_current) : null,
           revealed: _revealed,
           progress: _index + 1,
           total: _queue.length,
@@ -587,6 +588,9 @@ class _LearnView extends StatelessWidget {
 
 class _StudyView extends StatelessWidget {
   final StudyItem item;
+
+  /// For a struggling card: a sentence to show once revealed.
+  final ExampleSentence? example;
   final bool revealed;
   final int progress;
   final int total;
@@ -596,6 +600,7 @@ class _StudyView extends StatelessWidget {
 
   const _StudyView({
     required this.item,
+    required this.example,
     required this.revealed,
     required this.progress,
     required this.total,
@@ -613,6 +618,8 @@ class _StudyView extends StatelessWidget {
             _SessionHeader(progress: progress, total: total, streak: streak),
             Expanded(
               child: Center(
+                // Scrolls when a tricky card's extra help is taller than the screen.
+                child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -620,6 +627,10 @@ class _StudyView extends StatelessWidget {
                       item.kind == ContentKind.kanji ? 'KANJI' : 'VOCAB',
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
+                    if (item.struggling) ...[
+                      const SizedBox(height: 6),
+                      const _TrickyBadge(),
+                    ],
                     const SizedBox(height: 12),
                     Text(
                       item.headword,
@@ -660,6 +671,16 @@ class _StudyView extends StatelessWidget {
                                     textAlign: TextAlign.center,
                                     style: Theme.of(context).textTheme.bodyLarge,
                                   ),
+                                  if (item.struggling) ...[
+                                    if (item.kanjiBreakdown.isNotEmpty) ...[
+                                      const SizedBox(height: 16),
+                                      _KanjiHelp(kanji: item.kanjiBreakdown),
+                                    ],
+                                    if (example != null) ...[
+                                      const SizedBox(height: 12),
+                                      _ExampleCard(example: example!),
+                                    ],
+                                  ],
                                 ],
                               ),
                             )
@@ -669,7 +690,9 @@ class _StudyView extends StatelessWidget {
                       const SizedBox(height: 22),
                       OutlinedButton(onPressed: onReveal, child: const Text('Show answer')),
                     ],
+                    const SizedBox(height: 8),
                   ],
+                ),
                 ),
               ),
             ),
@@ -693,6 +716,81 @@ class _StudyView extends StatelessWidget {
 /// itself on both the review card and the new-word walkthrough. Renders
 /// nothing when there's no kana to convert (so the output would just repeat
 /// the input).
+/// "Tricky word": shown on cards you keep missing, so the extra help on the
+/// back makes sense.
+class _TrickyBadge extends StatelessWidget {
+  const _TrickyBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(color: scheme.tertiaryContainer, borderRadius: BorderRadius.circular(100)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.lightbulb_outline, size: 14, color: scheme.onTertiaryContainer),
+          const SizedBox(width: 4),
+          Text('Tricky word',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onTertiaryContainer)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The kanji in a tricky word with their meanings, as a reminder of how the
+/// word is built.
+class _KanjiHelp extends StatelessWidget {
+  final List<KanjiFact> kanji;
+
+  const _KanjiHelp({required this.kanji});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      children: [
+        Text('BUILT FROM', style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+        const SizedBox(height: 6),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final k in kanji)
+              Container(
+                constraints: const BoxConstraints(maxWidth: 240),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                  borderRadius: BorderRadius.circular(100),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(k.character, style: theme.textTheme.titleMedium),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        k.meanings.split(',').take(2).map((m) => m.trim()).join(', '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// One real sentence using the new word, the word highlighted, with its
 /// translation and a speaker.
 class _ExampleCard extends StatelessWidget {
