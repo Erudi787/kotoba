@@ -124,3 +124,23 @@ English id) but is kept for reference. Output (2026-11): 28k entries with
 examples, 61k sentences, 8.5 MB raw / 3.9 MB gzipped. Changing its shape means
 bumping `SENTENCES_SCHEMA_VERSION` here and `sentencesSchemaVersion` in
 `lib/data/dictionary_database.dart` together.
+
+## Stroke order (`build_strokes_db.py`)
+
+Builds `assets/seed/strokes.sqlite.gz`: each kanji's (and kana's) strokes, in
+writing order, as SVG path data on a 109x109 grid, from
+[KanjiVG](https://kanjivg.tagaini.net) (CC BY-SA 3.0, Ulrich Apel and
+contributors; credited on the app's Credits screen). Source in `kanjivg/`
+(gitignored):
+
+```
+mkdir -p kanjivg && cd kanjivg
+curl -fLO https://github.com/KanjiVG/kanjivg/releases/download/r20260714/kanjivg-20260714.xml.gz   # ~3.6 MB
+cd .. && python3 build_strokes_db.py
+```
+
+Only standard forms are kept (ids without a style suffix), kanji and kana
+only. Output (2026-11): 6,601 characters, 7.6 MB raw / 2.7 MB gzipped. A
+plain rowid table on purpose: WITHOUT ROWID spilled the ~1 KB rows into
+overflow pages and tripled the file. Bump `STROKES_SCHEMA_VERSION` here and
+`strokesSchemaVersion` in `lib/data/dictionary_database.dart` together.

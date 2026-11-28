@@ -82,6 +82,7 @@ flutter:
     - assets/seed/content.sqlite
     - assets/seed/dictionary.sqlite.gz
     - assets/seed/sentences.sqlite.gz
+    - assets/seed/strokes.sqlite.gz
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

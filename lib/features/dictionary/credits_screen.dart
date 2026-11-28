@@ -35,6 +35,13 @@ class CreditsScreen extends StatelessWidget {
                   'Yasuhito Tanaka), maintained as part of Tatoeba.',
               links: ['https://tatoeba.org', 'https://creativecommons.org/licenses/by/2.0/fr/'],
             ),
+            const _Source(
+              title: 'KanjiVG',
+              body: 'Stroke order diagrams are drawn from KanjiVG, copyright Ulrich Apel and '
+                  'contributors, licensed under Creative Commons Attribution-ShareAlike 3.0 '
+                  '(CC BY-SA 3.0).',
+              links: ['https://kanjivg.tagaini.net', 'https://creativecommons.org/licenses/by-sa/3.0/'],
+            ),
           ],
         ),
       ),

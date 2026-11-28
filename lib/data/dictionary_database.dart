@@ -22,6 +22,10 @@ const dictionarySchemaVersion = 1;
 /// SENTENCES_SCHEMA_VERSION in tool/seed_db/build_sentences_db.py.
 const sentencesSchemaVersion = 1;
 
+/// And for the stroke order file: must equal STROKES_SCHEMA_VERSION in
+/// tool/seed_db/build_strokes_db.py.
+const strokesSchemaVersion = 1;
+
 enum _PosKind { verb, adjective, noun, other }
 
 /// How the UI obtains the dictionary: [DictionaryDatabase.openFromAssets] in
@@ -32,6 +36,8 @@ const _assetPath = 'assets/seed/dictionary.sqlite.gz';
 const _fileName = 'kotoba_dictionary.sqlite';
 const _sentencesAssetPath = 'assets/seed/sentences.sqlite.gz';
 const _sentencesFileName = 'kotoba_sentences.sqlite';
+const _strokesAssetPath = 'assets/seed/strokes.sqlite.gz';
+const _strokesFileName = 'kotoba_strokes.sqlite';
 
 /// The offline dictionary: all of JMdict plus all of KANJIDIC2, built offline
 /// by tool/seed_db/build_dictionary_db.py.
@@ -49,24 +55,34 @@ class DictionaryDatabase {
   /// Whether the example sentences file is attached (as schema `ex`).
   final bool hasExamples;
 
-  DictionaryDatabase._(this._db, {required this.hasExamples});
+  /// Whether the stroke order file is attached (as schema `sk`).
+  final bool hasStrokes;
+
+  DictionaryDatabase._(this._db, {required this.hasExamples, required this.hasStrokes});
 
   /// Opens a ready-to-use (already inflated) dictionary file read-only, with
-  /// the example sentences file attached if [sentencesPath] is given. The
-  /// sentences live in their own file (built separately, from Tatoeba) but
-  /// are queried through this one connection.
-  factory DictionaryDatabase.openFile(String path, {String? sentencesPath}) {
+  /// the example sentences and stroke order files attached when their paths
+  /// are given. They live in their own files (built separately, from Tatoeba
+  /// and KanjiVG) but are queried through this one connection.
+  factory DictionaryDatabase.openFile(String path, {String? sentencesPath, String? strokesPath}) {
     final db = sqlite3.open(path, mode: OpenMode.readOnly);
-    var attached = false;
-    if (sentencesPath != null) {
+    // Each extra is optional: missing examples or strokes are a smaller loss
+    // than no dictionary.
+    bool attach(String? file, String schema) {
+      if (file == null) return false;
       try {
-        db.execute('ATTACH DATABASE ? AS ex', [sentencesPath]);
-        attached = true;
+        db.execute('ATTACH DATABASE ? AS $schema', [file]);
+        return true;
       } on SqliteException {
-        // No examples is a smaller loss than no dictionary.
+        return false;
       }
     }
-    return DictionaryDatabase._(db, hasExamples: attached);
+
+    return DictionaryDatabase._(
+      db,
+      hasExamples: attach(sentencesPath, 'ex'),
+      hasStrokes: attach(strokesPath, 'sk'),
+    );
   }
 
   /// Opens the on-device dictionary, first inflating it from the bundled
@@ -79,33 +95,51 @@ class DictionaryDatabase {
 
     await _ensureInflated(_assetPath, file, dictionarySchemaVersion);
 
-    // Example sentences are optional: if they can't be prepared, the
-    // dictionary still opens, just without them.
-    String? sentencesPath;
-    try {
-      final sentences = File(p.join(dir.path, _sentencesFileName));
-      await _ensureInflated(_sentencesAssetPath, sentences, sentencesSchemaVersion);
-      sentencesPath = sentences.path;
-    } catch (_) {}
+    // The extras are optional: if one can't be prepared, the dictionary still
+    // opens, just without it.
+    Future<String?> extra(String asset, String name, int version) async {
+      try {
+        final f = File(p.join(dir.path, name));
+        await _ensureInflated(asset, f, version);
+        return f.path;
+      } catch (_) {
+        return null;
+      }
+    }
 
-    return DictionaryDatabase.openFile(file.path, sentencesPath: sentencesPath);
+    return DictionaryDatabase.openFile(
+      file.path,
+      sentencesPath: await extra(_sentencesAssetPath, _sentencesFileName, sentencesSchemaVersion),
+      strokesPath: await extra(_strokesAssetPath, _strokesFileName, strokesSchemaVersion),
+    );
   }
 
-  /// Whether the dictionary and sentences are already inflated on this phone
+  /// Whether the dictionary and its extras are already inflated on this phone
   /// (so opening them is instant). Lets other screens use the dictionary when
   /// it's there without triggering the multi-second first-run inflate.
   static Future<bool> readyOnDisk() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
-      final dict = File(p.join(dir.path, _fileName));
-      final sentences = File(p.join(dir.path, _sentencesFileName));
-      return await dict.exists() &&
-          isCurrentVersion(dict.path) &&
-          await sentences.exists() &&
-          isCurrentVersion(sentences.path, expected: sentencesSchemaVersion);
+      Future<bool> ready(String name, int version) async {
+        final f = File(p.join(dir.path, name));
+        return await f.exists() && isCurrentVersion(f.path, expected: version);
+      }
+
+      return await ready(_fileName, dictionarySchemaVersion) &&
+          await ready(_sentencesFileName, sentencesSchemaVersion) &&
+          await ready(_strokesFileName, strokesSchemaVersion);
     } catch (_) {
       return false;
     }
+  }
+
+  /// [char]'s strokes in writing order, as SVG path data on KanjiVG's 109x109
+  /// grid; empty if there's no stroke data for it (or the file isn't there).
+  List<String> strokes(String char) {
+    if (!hasStrokes) return const [];
+    final rows = _db.select('SELECT paths FROM sk.stroke WHERE ch = ?', [char]);
+    if (rows.isEmpty) return const [];
+    return (rows.first['paths'] as String).split('\n');
   }
 
   static Future<void> _ensureInflated(String asset, File file, int version) async {

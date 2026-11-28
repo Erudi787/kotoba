@@ -295,7 +295,14 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         missed first, max 5); on review they carry a "Tricky word" badge and, once revealed,
         show the kanji they're built from and an example sentence (when the dictionary is
         ready). The card body now scrolls so the extra help never overflows.
-  - [ ] Kanji stroke order (KanjiVG; ask before downloading).
+  - [x] Kanji stroke order (KanjiVG, CC BY-SA 3.0, credited): `build_strokes_db.py` ->
+        `assets/seed/strokes.sqlite.gz` (6,601 kanji + kana, 2.7 MB gz), inflated and
+        `ATTACH`ed beside the dictionary like the sentences (`DictionaryDatabase.strokes`).
+        Kanji page: animated stroke-by-stroke drawing on practice-paper guides, upcoming
+        strokes faint, numbers at each start, tap to replay; static when the system says
+        to reduce motion. Own small SVG path parser (`lib/core/svg_path.dart`, M/L/H/V/C/S/Z;
+        malformed data is a FormatException, the stroke is skipped); every shipped stroke
+        is parsed in a test.
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.
 - [ ] **Phase 4** — listening cards, optional cloud sync.

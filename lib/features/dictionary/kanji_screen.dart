@@ -8,6 +8,7 @@ import '../../data/dictionary_models.dart';
 import '../../data/prefs.dart';
 import '../../data/study_session.dart' show KanjiComponent, combineReadings;
 import 'entry_screen.dart';
+import 'stroke_order.dart';
 
 /// A kanji's page: meaning, readings (with romaji), a few facts, what it's
 /// made of (each tappable if it's a kanji in its own right), and common words
@@ -31,12 +32,14 @@ class KanjiScreen extends StatefulWidget {
 class _KanjiScreenState extends State<KanjiScreen> {
   late final KanjiDetail? _kanji;
   late final List<SearchHit> _words;
+  late final List<String> _strokes;
 
   @override
   void initState() {
     super.initState();
     _kanji = widget.db.kanji(widget.character);
     _words = _kanji == null ? const [] : widget.db.wordsWithKanji(widget.character);
+    _strokes = widget.db.strokes(widget.character);
   }
 
   /// "Grade 3" etc. KANJIDIC2: 1-6 elementary, 8 the rest of the everyday set,
@@ -75,6 +78,16 @@ class _KanjiScreenState extends State<KanjiScreen> {
                 const SizedBox(height: 20),
                 _Readings(label: "On'yomi (Chinese-derived)", readings: k.onyomi),
                 _Readings(label: "Kun'yomi (native Japanese)", readings: k.kunyomi),
+                if (_strokes.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('STROKE ORDER', style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+                  const SizedBox(height: 8),
+                  Center(child: StrokeOrderView(strokes: _strokes)),
+                  const SizedBox(height: 4),
+                  Center(
+                    child: Text('Tap to replay', style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+                  ),
+                ],
                 if (k.components.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text('MADE OF', style: theme.textTheme.labelSmall?.copyWith(color: muted)),

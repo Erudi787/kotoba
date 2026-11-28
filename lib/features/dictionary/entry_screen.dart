@@ -584,7 +584,7 @@ class _SourcesFooter extends StatelessWidget {
         const Divider(),
         Text(
           'Dictionary: JMdict and KANJIDIC2 (EDRDG, CC BY-SA 4.0). '
-          'Example sentences: Tatoeba (CC BY 2.0 FR).',
+          'Example sentences: Tatoeba (CC BY 2.0 FR). Stroke order: KanjiVG (CC BY-SA 3.0).',
           style: theme.textTheme.bodySmall?.copyWith(color: muted),
         ),
         TextButton(
