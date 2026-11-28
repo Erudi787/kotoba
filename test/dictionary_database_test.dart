@@ -228,6 +228,29 @@ void main() {
     });
   });
 
+  group('punctuation around a query', () {
+    test('is ignored, so "eat." finds the same as "eat"', () {
+      final plain = heads('eat');
+      for (final q in ['eat.', 'eat?', 'eat!', '"eat"', ' eat. ', '(eat)', '...eat']) {
+        expect(heads(q), plain, reason: q);
+      }
+    });
+
+    test('works for Japanese and romaji too', () {
+      expect(heads('食べる。').first, '食べる');
+      expect(heads('「食べる」').first, '食べる');
+      expect(heads('taberu?').first, '食べる');
+    });
+
+    test('inside a query it stays, and punctuation alone finds nothing', () {
+      expect(() => db.search("it's"), returnsNormally);
+      expect(heads('T-shirt'), isNotEmpty);
+      for (final q in ['.', '...', '?!', '。']) {
+        expect(db.search(q), isEmpty, reason: q);
+      }
+    });
+  });
+
   test('empty and whitespace-only queries return nothing', () {
     expect(db.search(''), isEmpty);
     expect(db.search('   '), isEmpty);

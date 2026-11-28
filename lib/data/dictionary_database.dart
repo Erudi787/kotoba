@@ -237,13 +237,20 @@ class DictionaryDatabase {
   /// that happens to be valid romaji ("sake", "tea") keeps its English results
   /// on top, with the Japanese readings right after.
   List<SearchHit> search(String query, {int limit = 30}) {
-    final q = query.trim();
+    // Punctuation around the query ("eat.", "eat?", "\"eat\"", "食べる。") isn't
+    // part of what's being looked up, and left in it hides exact matches
+    // ("eat." is no meaning, so only loose word matches came back). Inside
+    // the query it stays ("it's", "t-shirt").
+    final q = query.trim().replaceAll(_edgePunctuation, '');
     if (q.isEmpty) return const [];
     if (_containsJapanese(q)) return _searchJapanese(q, limit);
     final kana = q.length >= 3 ? kanaFromRomaji(q) : null;
     final fromRomaji = kana == null ? const <SearchHit>[] : _searchJapanese(kana, limit);
     return _searchEnglish(q, limit, between: fromRomaji);
   }
+
+  /// Anything that isn't a letter or digit (in any script) at either end.
+  static final _edgePunctuation = RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true);
 
   static bool _containsJapanese(String s) => s.runes.any((r) =>
       (r >= 0x3040 && r <= 0x30FF) || // hiragana, katakana
