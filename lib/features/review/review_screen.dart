@@ -9,7 +9,11 @@ import '../../core/romaji.dart';
 import '../../core/speech.dart';
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
+import '../../data/dictionary_database.dart';
+import '../../data/dictionary_models.dart';
+import '../../data/prefs.dart';
 import '../../data/study_session.dart';
+import '../dictionary/entry_screen.dart' show highlighted;
 
 const _againColor = Color(0xFFB5473A);
 const _hardColor = Color(0xFFA5741E);
@@ -40,11 +44,18 @@ const _flashHold = Duration(milliseconds: 220);
 /// a short learn walkthrough (word -> each kanji -> its components)
 /// before their first graded rep; everything else goes straight to
 /// reveal/rate.
+/// Where the learn flow gets example sentences: the dictionary if it's ready,
+/// else null (no sentence, nothing waits).
+typedef ExampleSource = Future<DictionaryDatabase?> Function();
+
 class ReviewScreen extends StatefulWidget {
   final ContentDatabase contentDb;
   final AppDatabase appDb;
   final int sessionCap;
-  final Duration sessionTimeCap;
+
+  /// Null for no time limit.
+  final Duration? sessionTimeCap;
+  final ExampleSource? exampleSource;
 
   const ReviewScreen({
     super.key,
@@ -52,6 +63,7 @@ class ReviewScreen extends StatefulWidget {
     required this.appDb,
     this.sessionCap = 15,
     this.sessionTimeCap = const Duration(minutes: 5),
+    this.exampleSource,
   });
 
   @override
@@ -75,11 +87,43 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Color? _flashColor;
   int _flashToken = 0;
 
+  DictionaryDatabase? _dictionary;
+  final Map<String, ExampleSentence?> _examples = {};
+
   @override
   void initState() {
     super.initState();
     _session = StudySession(content: widget.contentDb, app: widget.appDb);
     _load();
+    _loadDictionary();
+  }
+
+  Future<void> _loadDictionary() async {
+    try {
+      final db = await widget.exampleSource?.call();
+      if (db != null && mounted) setState(() => _dictionary = db);
+    } catch (_) {
+      // Sentences are extra; the session works without them.
+    }
+  }
+
+  /// A real sentence using [item] for its learn step: the best-ranked one that
+  /// contains the word as written, else the best one. Null for kanji cards,
+  /// or when the dictionary isn't ready or has none.
+  ExampleSentence? _exampleFor(StudyItem item) {
+    final dict = _dictionary;
+    if (dict == null || item.kind == ContentKind.kanji) return null;
+    final key = '${item.contentTypeLabel}:${item.contentId}';
+    return _examples.putIfAbsent(key, () {
+      try {
+        final id = dict.entryIdFor(item.headword, item.reading);
+        if (id == null) return null;
+        final all = dict.examples(id, limit: 5);
+        return all.where((e) => e.japanese.contains(e.surface)).firstOrNull ?? all.firstOrNull;
+      } catch (_) {
+        return null;
+      }
+    });
   }
 
   @override
@@ -110,8 +154,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
   void _armCapTimer() {
     _capTimer?.cancel();
     final start = _sessionStart;
-    if (start == null) return;
-    final remaining = widget.sessionTimeCap - DateTime.now().difference(start);
+    final cap = widget.sessionTimeCap;
+    if (start == null || cap == null) return;
+    final remaining = cap - DateTime.now().difference(start);
     if (remaining <= Duration.zero) {
       _finishSession();
       return;
@@ -185,7 +230,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final start = _sessionStart;
     final elapsed = start == null ? Duration.zero : DateTime.now().difference(start);
     final nextIndex = _index + 1;
-    if (nextIndex >= _queue.length || elapsed >= widget.sessionTimeCap) {
+    final cap = widget.sessionTimeCap;
+    if (nextIndex >= _queue.length || (cap != null && elapsed >= cap)) {
       _finishSession();
       return;
     }
@@ -215,6 +261,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         final totalSteps = 1 + _current.kanjiBreakdown.length;
         content = _LearnView(
           item: _current,
+          example: _exampleFor(_current),
           step: _learnStep,
           totalSteps: totalSteps,
           progress: _index + 1,
@@ -328,6 +375,7 @@ class _SessionHeader extends StatelessWidget {
 
 class _LearnView extends StatelessWidget {
   final StudyItem item;
+  final ExampleSentence? example;
   final int step;
   final int totalSteps;
   final int progress;
@@ -338,6 +386,7 @@ class _LearnView extends StatelessWidget {
 
   const _LearnView({
     required this.item,
+    required this.example,
     required this.step,
     required this.totalSteps,
     required this.progress,
@@ -448,6 +497,10 @@ class _LearnView extends StatelessWidget {
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyLarge,
         ),
+        if (example != null) ...[
+          const SizedBox(height: 20),
+          _ExampleCard(example: example!),
+        ],
         const SizedBox(height: 24),
         Text(
           'This word is new — a quick look at its kanji before it joins your reviews.',
@@ -640,6 +693,50 @@ class _StudyView extends StatelessWidget {
 /// itself on both the review card and the new-word walkthrough. Renders
 /// nothing when there's no kana to convert (so the output would just repeat
 /// the input).
+/// One real sentence using the new word, the word highlighted, with its
+/// translation and a speaker.
+class _ExampleCard extends StatelessWidget {
+  final ExampleSentence example;
+
+  const _ExampleCard({required this.example});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 4, 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('IN A SENTENCE', style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
+                const SizedBox(height: 6),
+                Text.rich(
+                  highlighted(example.japanese, example.surface,
+                      TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(example.english, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          SpeakButton(text: example.japanese, size: 20),
+        ],
+      ),
+    );
+  }
+}
+
 class _RomajiLine extends StatelessWidget {
   final String reading;
 
@@ -647,6 +744,7 @@ class _RomajiLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!PrefsScope.of(context).romaji) return const SizedBox.shrink();
     final romaji = toRomaji(reading);
     if (romaji.isEmpty || romaji == reading) return const SizedBox.shrink();
     return Padding(
@@ -705,7 +803,7 @@ class _ComponentSheet extends StatelessWidget {
             if (component.hasReading) ...[
               _ScriptRow(label: 'Hiragana', value: toHiragana(readings)),
               _ScriptRow(label: 'Katakana', value: toKatakana(readings)),
-              _ScriptRow(label: 'Romaji', value: toRomaji(readings)),
+              if (PrefsScope.of(context).romaji) _ScriptRow(label: 'Romaji', value: toRomaji(readings)),
             ] else
               Text(
                 "A building-block shape rather than a character on its own, "

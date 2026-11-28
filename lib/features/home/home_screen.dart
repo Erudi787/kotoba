@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
+import '../../data/prefs.dart';
 import '../../data/study_session.dart';
 import '../review/review_screen.dart';
 import '../settings/settings_screen.dart';
@@ -18,7 +19,10 @@ class HomeScreen extends StatefulWidget {
   /// re-read (other tabs can change them).
   final Listenable? shown;
 
-  const HomeScreen({super.key, required this.contentDb, required this.appDb, this.shown});
+  /// Where review sessions get example sentences from (null: none).
+  final ExampleSource? exampleSource;
+
+  const HomeScreen({super.key, required this.contentDb, required this.appDb, this.shown, this.exampleSource});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -33,7 +37,21 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _session = StudySession(content: widget.contentDb, app: widget.appDb);
     widget.shown?.addListener(_refresh);
-    _refresh();
+    // The first _refresh happens in didChangeDependencies, once the session
+    // size is known.
+  }
+
+  int? _cap;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Re-count when the session size changes (Settings).
+    final cap = PrefsScope.of(context).sessionSize;
+    if (cap != _cap) {
+      _cap = cap;
+      _refresh();
+    }
   }
 
   @override
@@ -43,7 +61,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refresh() async {
-    final summary = await _session.todaySummary();
+    final summary = await _session.todaySummary(cap: _cap ?? PrefsScope.read(context).sessionSize);
     if (!mounted) return;
     setState(() => _summary = summary);
   }
@@ -51,7 +69,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _startSession() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ReviewScreen(contentDb: widget.contentDb, appDb: widget.appDb),
+        builder: (_) => ReviewScreen(
+          contentDb: widget.contentDb,
+          appDb: widget.appDb,
+          sessionCap: PrefsScope.read(context).sessionSize,
+          sessionTimeCap: PrefsScope.read(context).sessionTimeCap,
+          exampleSource: widget.exampleSource,
+        ),
       ),
     );
     if (mounted) _refresh();

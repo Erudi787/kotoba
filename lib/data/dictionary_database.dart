@@ -91,6 +91,23 @@ class DictionaryDatabase {
     return DictionaryDatabase.openFile(file.path, sentencesPath: sentencesPath);
   }
 
+  /// Whether the dictionary and sentences are already inflated on this phone
+  /// (so opening them is instant). Lets other screens use the dictionary when
+  /// it's there without triggering the multi-second first-run inflate.
+  static Future<bool> readyOnDisk() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final dict = File(p.join(dir.path, _fileName));
+      final sentences = File(p.join(dir.path, _sentencesFileName));
+      return await dict.exists() &&
+          isCurrentVersion(dict.path) &&
+          await sentences.exists() &&
+          isCurrentVersion(sentences.path, expected: sentencesSchemaVersion);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> _ensureInflated(String asset, File file, int version) async {
     if (await file.exists() && !isCurrentVersion(file.path, expected: version)) {
       await file.delete();

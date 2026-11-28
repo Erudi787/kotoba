@@ -7,6 +7,7 @@ import '../../core/speech.dart';
 import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
+import '../../data/prefs.dart';
 import '../../data/study_session.dart' show isKanjiChar;
 import 'credits_screen.dart';
 import 'dictionary_screen.dart' show RegisterChipStyle;
@@ -100,7 +101,7 @@ class _Header extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final showReading = entry.reading != entry.headword;
-    final romaji = toRomaji(entry.reading);
+    final romaji = PrefsScope.of(context).romaji ? toRomaji(entry.reading) : '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

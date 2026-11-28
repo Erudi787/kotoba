@@ -261,8 +261,15 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         **minSdk 24** (was Flutter's default 21). Side effect: with minSdk >= 23 the build
         stores native libraries uncompressed, so the arm64 APK is ~54 MB instead of ~43 MB,
         but the installed size is smaller (nothing extracted).
-  - [ ] Example sentence on new words in the learn walkthrough.
-  - [ ] Settings: session size, time cap, dark mode, romaji toggle.
+  - [x] Example sentence on new words: the learn walkthrough's word step shows one real
+        Tatoeba sentence (word highlighted, translation, speaker). Uses the dictionary only
+        if it's already open or inflated on disk (`DictionaryDatabase.readyOnDisk`), so a
+        review never triggers the slow first-run inflate; otherwise no sentence.
+  - [x] Settings: cards per session (5/10/15/20/30), session time limit (3/5/10/15 min or
+        none), theme (like the phone / light / dark), show romaji. `lib/data/prefs.dart`:
+        a `ChangeNotifier` loaded at startup from the `settings` table (so backups carry
+        it; junk values ignored), shared via `PrefsScope`; changes apply live (theme
+        switches immediately, Home re-counts when the session size changes).
   - [ ] Stats page.
   - [ ] "Practice my misses" quiz mode.
   - [ ] Gentle daily reminder.

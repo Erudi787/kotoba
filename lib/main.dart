@@ -3,13 +3,14 @@ import 'package:flutter/material.dart';
 import 'data/app_database.dart';
 import 'data/content_database.dart';
 import 'data/dictionary_database.dart';
+import 'data/prefs.dart';
 import 'features/shell/app_shell.dart';
 
 void main() {
   runApp(KotobaApp(contentDb: ContentDatabase(), appDb: AppDatabase()));
 }
 
-class KotobaApp extends StatelessWidget {
+class KotobaApp extends StatefulWidget {
   final ContentDatabase contentDb;
   final AppDatabase appDb;
 
@@ -25,14 +26,35 @@ class KotobaApp extends StatelessWidget {
   });
 
   @override
+  State<KotobaApp> createState() => _KotobaAppState();
+}
+
+class _KotobaAppState extends State<KotobaApp> {
+  late final Prefs _prefs = Prefs(widget.appDb)..load();
+
+  @override
+  void dispose() {
+    _prefs.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'kotoba',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: AppShell(
-        contentDb: contentDb,
-        appDb: appDb,
-        dictionaryLoader: dictionaryLoader,
+    return PrefsScope(
+      prefs: _prefs,
+      child: ListenableBuilder(
+        listenable: _prefs,
+        builder: (context, _) => MaterialApp(
+          title: 'kotoba',
+          theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+          darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true, brightness: Brightness.dark),
+          themeMode: _prefs.theme,
+          home: AppShell(
+            contentDb: widget.contentDb,
+            appDb: widget.appDb,
+            dictionaryLoader: widget.dictionaryLoader,
+          ),
+        ),
       ),
     );
   }

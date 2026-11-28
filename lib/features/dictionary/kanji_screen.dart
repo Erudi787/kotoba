@@ -5,6 +5,7 @@ import '../../core/romaji.dart';
 import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
+import '../../data/prefs.dart';
 import '../../data/study_session.dart' show KanjiComponent, combineReadings;
 import 'entry_screen.dart';
 
@@ -165,7 +166,8 @@ class _Readings extends StatelessWidget {
           Text(label.toUpperCase(), style: theme.textTheme.labelSmall?.copyWith(color: muted)),
           const SizedBox(height: 2),
           Text(readings, style: theme.textTheme.titleMedium),
-          Text(toRomaji(readings), style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+          if (PrefsScope.of(context).romaji)
+            Text(toRomaji(readings), style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
         ],
       ),
     );

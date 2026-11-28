@@ -59,6 +59,16 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  /// The dictionary if it's open or ready to open instantly, else null: for
+  /// extras (example sentences in the learn flow) that must never trigger the
+  /// slow first-run inflate in the middle of a review.
+  Future<DictionaryDatabase?> _dictionaryIfReady() async {
+    try {
+      if (_dictionary != null || await DictionaryDatabase.readyOnDisk()) return await _loadDictionary();
+    } catch (_) {}
+    return null;
+  }
+
   @override
   void dispose() {
     _homeShown.dispose();
@@ -71,7 +81,12 @@ class _AppShellState extends State<AppShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          HomeScreen(contentDb: widget.contentDb, appDb: widget.appDb, shown: _homeShown),
+          HomeScreen(
+            contentDb: widget.contentDb,
+            appDb: widget.appDb,
+            shown: _homeShown,
+            exampleSource: _dictionaryIfReady,
+          ),
           if (_dictionaryOpened)
             DictionaryScreen(loader: _loadDictionary, activity: _activity)
           else

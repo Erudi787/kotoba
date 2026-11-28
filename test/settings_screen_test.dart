@@ -3,7 +3,7 @@ import 'dart:ui' show Size;
 
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart' show LinearProgressIndicator, MaterialApp;
+import 'package:flutter/material.dart' show LinearProgressIndicator, MaterialApp, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kotoba/data/app_database.dart';
@@ -54,6 +54,14 @@ void main() {
     }
   }
 
+  /// Settings is a long list: scroll a row into view, then tap it.
+  Future<void> tapRow(WidgetTester tester, String text) async {
+    await tester.scrollUntilVisible(find.text(text), 150, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text(text));
+    await tester.pump();
+    await tester.tap(find.text(text));
+  }
+
   Future<void> launch(WidgetTester tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -78,15 +86,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Export backup'), findsOneWidget);
-    expect(find.text('Restore from backup'), findsOneWidget);
-    expect(find.text('Credits & licences'), findsOneWidget);
+    for (final row in ['Cards per session', 'Theme', 'Show romaji', 'Export backup', 'Restore from backup', 'Credits & licences']) {
+      await tester.scrollUntilVisible(find.text(row), 150, scrollable: find.byType(Scrollable).first);
+      expect(find.text(row), findsOneWidget, reason: row);
+    }
   });
 
   testWidgets('Export hands a backup of your progress to the share sheet', (tester) async {
     await tester.runAsync(() => seedCards(3));
     await launch(tester);
-    await tester.tap(find.text('Export backup'));
+    await tapRow(tester, 'Export backup');
     await settle(tester);
 
     expect(shared, hasLength(1));
@@ -103,7 +112,7 @@ void main() {
     await launch(tester);
     expect(find.text('Undo last restore'), findsNothing);
 
-    await tester.tap(find.text('Restore from backup'));
+    await tapRow(tester, 'Restore from backup');
     await settle(tester);
     expect(find.text('Replace your progress?'), findsOneWidget);
     expect(find.textContaining('On this phone now: 5 cards'), findsOneWidget);
@@ -117,8 +126,9 @@ void main() {
 
     // Undo brings the 5 back.
     await settle(tester); // the undo copy is looked for after the restore
+    await tester.scrollUntilVisible(find.text('Undo last restore'), 150, scrollable: find.byType(Scrollable).first);
     expect(find.text('Undo last restore'), findsOneWidget);
-    await tester.tap(find.text('Undo last restore'));
+    await tapRow(tester, 'Undo last restore');
     await settle(tester);
     expect(find.textContaining('Before the restore: 5 cards'), findsOneWidget);
     await tester.tap(find.text('Undo'));
@@ -134,7 +144,7 @@ void main() {
       await seedCards(3, from: 100);
     });
     await launch(tester);
-    await tester.tap(find.text('Restore from backup'));
+    await tapRow(tester, 'Restore from backup');
     await settle(tester);
     await tester.tap(find.text('Cancel'));
     await settle(tester);
@@ -148,7 +158,7 @@ void main() {
       picked = (File('${tmp.path}/notes.txt')..writeAsStringSync('hello')).path;
     });
     await launch(tester);
-    await tester.tap(find.text('Restore from backup'));
+    await tapRow(tester, 'Restore from backup');
     await settle(tester);
     expect(find.textContaining("isn't a database"), findsOneWidget);
     expect(find.text('Replace your progress?'), findsNothing);
@@ -157,7 +167,7 @@ void main() {
 
   testWidgets('cancelling the file picker does nothing', (tester) async {
     await launch(tester);
-    await tester.tap(find.text('Restore from backup'));
+    await tapRow(tester, 'Restore from backup');
     await settle(tester);
     expect(find.text('Replace your progress?'), findsNothing);
   });

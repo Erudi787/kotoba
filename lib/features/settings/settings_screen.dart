@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../data/app_database.dart';
 import '../../data/backup.dart';
+import '../../data/prefs.dart';
 import '../dictionary/credits_screen.dart';
 
 /// Hands a file to the system share sheet (Drive, email, Files...).
@@ -29,8 +30,8 @@ Future<String?> _pickWithSystem() async {
   return result?.files.single.path;
 }
 
-/// Settings. For now: your data (backup, restore, undo a restore) and
-/// credits.
+/// Settings: study (session size, time limit), appearance (theme, romaji),
+/// your data (backup, restore, undo a restore) and credits.
 class SettingsScreen extends StatefulWidget {
   final AppDatabase appDb;
 
@@ -155,6 +156,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
+    final prefs = PrefsScope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: AbsorbPointer(
@@ -162,6 +164,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           children: [
             if (_busy) const LinearProgressIndicator(),
+            _Heading('STUDY', color: muted),
+            _Choices<int>(
+              title: 'Cards per session',
+              detail: 'Due reviews first, then new words to fill it up.',
+              options: {for (final n in Prefs.sessionSizes) n: '$n'},
+              value: prefs.sessionSize,
+              onChanged: prefs.setSessionSize,
+            ),
+            _Choices<int>(
+              title: 'Session time limit',
+              detail: 'A session ends early when time is up, wherever you are.',
+              options: {for (final m in Prefs.sessionMinuteOptions) m: m == 0 ? 'No limit' : '$m min'},
+              value: prefs.sessionMinutes,
+              onChanged: prefs.setSessionMinutes,
+            ),
+            const Divider(),
+            _Heading('APPEARANCE', color: muted),
+            _Choices<ThemeMode>(
+              title: 'Theme',
+              options: const {ThemeMode.system: 'Like the phone', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'},
+              value: prefs.theme,
+              onChanged: prefs.setTheme,
+            ),
+            SwitchListTile(
+              title: const Text('Show romaji'),
+              subtitle: const Text('Under kana readings. Turn off once kana feels easy.'),
+              value: prefs.romaji,
+              onChanged: prefs.setRomaji,
+            ),
+            const Divider(),
             _Heading('YOUR DATA', color: muted),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -215,4 +247,44 @@ class _Heading extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
         child: Text(text, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color)),
       );
+}
+
+/// A titled row of choice chips (wraps rather than overflowing at large text).
+class _Choices<T> extends StatelessWidget {
+  final String title;
+  final String? detail;
+  final Map<T, String> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  const _Choices({required this.title, this.detail, required this.options, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleMedium),
+          if (detail != null)
+            Text(detail!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final e in options.entries)
+                ChoiceChip(
+                  label: Text(e.value),
+                  selected: e.key == value,
+                  onSelected: (_) => onChanged(e.key),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
