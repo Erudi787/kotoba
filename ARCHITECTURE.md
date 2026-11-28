@@ -283,7 +283,14 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         Card-based question kinds only; a short round when there are few words. Also fixed:
         `grade(now:)` stamped the review log with the database clock instead of `now`
         (same moment in the app, so no user impact; mattered for anything passing a time).
-  - [ ] Gentle daily reminder.
+  - [x] Daily reminder (Settings > Reminder; off by default; `lib/core/reminders.dart`,
+        `flutter_local_notifications` + `timezone`/`flutter_timezone`): one notification a day
+        at a chosen time (default 7 PM), gentle wording. No background job: Home resyncs it
+        on every refresh, and once you've studied that day the next one moves to tomorrow
+        (`nextReminder`, pure + tested). Inexact alarm mode (no exact-alarm permission; may
+        be a few minutes late). Asks notification permission when turned on (Android 13+).
+        Android: core library desugaring enabled, boot/update receivers +
+        RECEIVE_BOOT_COMPLETED in the manifest so it survives a restart. A no-op off Android.
   - [ ] Struggling-word (leech) handling.
   - [ ] Kanji stroke order (KanjiVG; ask before downloading).
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).

@@ -91,6 +91,8 @@ void main() {
 
     Future<void> tapChoice(WidgetTester tester, String label) async {
       await tester.scrollUntilVisible(find.text(label), 100, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }

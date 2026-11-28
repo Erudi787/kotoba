@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/reminders.dart';
 import '../../data/app_database.dart';
 import '../../data/backup.dart';
 import '../../data/prefs.dart';
@@ -143,6 +144,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _restoreFrom(path, undo: false);
   }
 
+  Future<void> _setReminder(Prefs prefs, bool on) async {
+    if (on && !await reminders.requestPermission().catchError((_) => false)) {
+      if (mounted) _say('Notifications are off for kotoba. Turn them on in Android Settings > Apps > kotoba.');
+      return;
+    }
+    await prefs.setReminderOn(on);
+    await syncReminder(widget.appDb, prefs);
+  }
+
+  Future<void> _pickReminderTime(Prefs prefs) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: prefs.reminderMinutes ~/ 60, minute: prefs.reminderMinutes % 60),
+    );
+    if (picked == null) return;
+    await prefs.setReminderMinutes(picked.hour * 60 + picked.minute);
+    await syncReminder(widget.appDb, prefs);
+  }
+
   static String _describe(BackupInfo i) {
     final last = i.lastReview;
     final when = last == null ? 'no reviews yet' : 'last review ${last.year}-${_two(last.month)}-${_two(last.day)}';
@@ -179,6 +199,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: prefs.sessionMinutes,
               onChanged: prefs.setSessionMinutes,
             ),
+            const Divider(),
+            _Heading('REMINDER', color: muted),
+            SwitchListTile(
+              title: const Text('Daily reminder'),
+              subtitle: const Text("One gentle nudge a day. Skipped once you've studied that day."),
+              value: prefs.reminderOn,
+              onChanged: (on) => _setReminder(prefs, on),
+            ),
+            if (prefs.reminderOn)
+              ListTile(
+                leading: const Icon(Icons.schedule),
+                title: const Text('Time'),
+                trailing: Text(
+                  TimeOfDay(hour: prefs.reminderMinutes ~/ 60, minute: prefs.reminderMinutes % 60).format(context),
+                  style: theme.textTheme.titleMedium,
+                ),
+                onTap: () => _pickReminderTime(prefs),
+              ),
             const Divider(),
             _Heading('APPEARANCE', color: muted),
             _Choices<ThemeMode>(

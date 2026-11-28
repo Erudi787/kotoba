@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../core/reminders.dart';
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
 import '../../data/prefs.dart';
@@ -65,6 +68,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final summary = await _session.todaySummary(cap: _cap ?? PrefsScope.read(context).sessionSize);
     if (!mounted) return;
     setState(() => _summary = summary);
+    // Keep the daily reminder in step: once you've studied, today's is skipped.
+    unawaited(syncReminder(widget.appDb, PrefsScope.read(context)));
   }
 
   Future<void> _startSession() async {
