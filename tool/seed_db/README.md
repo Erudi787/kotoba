@@ -1,7 +1,19 @@
 # seed_db
 
-Builds `assets/seed/content.sqlite` from JMdict + KANJIDIC2 + KRADFILE-U,
-filtered to JLPT N5/N4 tier.
+Offline builders for the app's bundled, read-only data. Run by hand when the
+data should change, never at app build time; outputs land in `assets/seed/`
+and are committed.
+
+| Script | Output | From |
+|---|---|---|
+| `build_content_db.py` | `content.sqlite`: the N5/N4 study deck | JMdict + KANJIDIC2 + KRADFILE-U |
+| `build_dictionary_db.py` | `dictionary.sqlite.gz`: full dictionary + kanji | same files, unfiltered |
+| `build_sentences_db.py` | `sentences.sqlite.gz`: example sentences | Tatoeba (see below) |
+| `build_strokes_db.py` | `strokes.sqlite.gz`: stroke order | KanjiVG (see below) |
+
+Each stamps a schema version (`PRAGMA user_version`) that must match a
+constant in the Dart code; bump both together. The first sections below are
+about `build_content_db.py`.
 
 Source files (not committed — see `.gitignore` — refetch as needed):
 
