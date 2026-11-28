@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../core/fsrs.dart';
 import '../../core/kana.dart';
 import '../../core/romaji.dart';
+import '../../core/speech.dart';
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
 import '../../data/study_session.dart';
@@ -426,10 +427,19 @@ class _LearnView extends StatelessWidget {
           style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 8),
-        Text(
-          item.reading,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleMedium,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                item.reading,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            // Kanji cards' reading is a list of on/kun readings: not speakable.
+            if (item.kind != ContentKind.kanji) SpeakButton(text: item.reading, size: 22),
+          ],
         ),
         _RomajiLine(item.reading),
         const SizedBox(height: 4),
@@ -576,10 +586,19 @@ class _StudyView extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    item.reading,
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.titleMedium,
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          item.reading,
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context).textTheme.titleMedium,
+                                        ),
+                                      ),
+                                      // Kanji cards' reading is a list of on/kun readings: not speakable.
+                                      if (item.kind != ContentKind.kanji) SpeakButton(text: item.reading, size: 22),
+                                    ],
                                   ),
                                   _RomajiLine(item.reading),
                                   const SizedBox(height: 6),

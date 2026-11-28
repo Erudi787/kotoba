@@ -330,6 +330,8 @@ void main() {
 
       final more = find.text('Show ${sentences.length - 3} more');
       await tester.scrollUntilVisible(more, 200, scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
       await tester.tap(more);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text(sentences[3].english), 200, scrollable: find.byType(Scrollable).last);

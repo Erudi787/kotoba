@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/romaji.dart';
+import '../../core/speech.dart';
 import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
@@ -103,7 +104,14 @@ class _Header extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(entry.headword, style: theme.textTheme.displaySmall),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(child: Text(entry.headword, style: theme.textTheme.displaySmall)),
+            const SizedBox(width: 4),
+            SpeakButton(text: entry.reading),
+          ],
+        ),
         if (showReading) ...[
           const SizedBox(height: 4),
           Text(entry.reading, style: theme.textTheme.titleLarge),
@@ -517,10 +525,18 @@ class _ExamplesSectionState extends State<_ExamplesSection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(
-                  highlighted(e.japanese, e.surface,
-                      TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w600)),
-                  style: theme.textTheme.titleMedium,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        highlighted(e.japanese, e.surface,
+                            TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w600)),
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    SpeakButton(text: e.japanese, size: 20),
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(e.english, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),

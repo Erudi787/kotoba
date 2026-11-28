@@ -4,6 +4,7 @@ import '../../data/app_database.dart';
 import '../../data/content_database.dart';
 import '../../data/study_session.dart';
 import '../review/review_screen.dart';
+import '../settings/settings_screen.dart';
 
 /// Where the app opens: today at a glance (what's due, what's new, the soft
 /// streak) and one big button into the review session. One tap from launch to
@@ -56,6 +57,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _refresh();
   }
 
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SettingsScreen(appDb: widget.appDb)),
+    );
+    // A restore replaces everything Home shows.
+    if (mounted) _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final summary = _summary;
@@ -74,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: IntrinsicHeight(
                       child: Column(
                         children: [
-                          _TopBar(streak: summary.streak),
+                          _TopBar(streak: summary.streak, onSettings: _openSettings),
                           const SizedBox(height: 20),
                           _WeekRow(recentDays: summary.recentDays, now: DateTime.now()),
                           Expanded(
@@ -319,8 +328,9 @@ class _Fact extends StatelessWidget {
 
 class _TopBar extends StatelessWidget {
   final StreakInfo streak;
+  final VoidCallback onSettings;
 
-  const _TopBar({required this.streak});
+  const _TopBar({required this.streak, required this.onSettings});
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +370,11 @@ class _TopBar extends StatelessWidget {
               Text('${streak.count}', style: theme.textTheme.titleMedium),
             ],
           ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          tooltip: 'Settings',
+          onPressed: onSettings,
         ),
       ],
     );

@@ -27,7 +27,8 @@ android {
         applicationId = "com.kotoba.kotoba"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // 24 (Android 7.0): flutter_tts (pronunciation audio) requires it.
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

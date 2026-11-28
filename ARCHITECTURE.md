@@ -244,6 +244,30 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         the lookalike rules; a hint gives away the next sound, max 2, never the last).
         Misses pull cards forward in every mode. `lib/data/quiz_formats.dart`,
         `lib/features/quiz/{matching_view,typing_view,quiz_widgets}.dart`.
+- [ ] **Phase 1.6 — quality of life** (the "what else" list, in order)
+  - [x] Backup & restore (Settings, gear on Home; `lib/data/backup.dart`,
+        `lib/features/settings/settings_screen.dart`). Export = `VACUUM INTO` snapshot of the
+        app database (consistent while open) handed to the share sheet (`share_plus`).
+        Restore = pick a file (`file_picker`), validate (is it a kotoba DB, schema <= ours),
+        show phone vs backup counts, then on confirm: save the current progress to
+        `kotoba-before-restore.sqlite` (so **Undo last restore** works), `ATTACH` the backup
+        and replace every app table in one transaction (all-or-nothing; tested with a
+        backup that fails mid-copy). Older-schema backups restore what they have.
+  - [x] Pronunciation audio: a speaker button (`lib/core/speech.dart`, `flutter_tts`, the
+        phone's own TTS, ja-JP, slightly slow) on dictionary entries, example sentences,
+        the learn walkthrough and revealed review cards. Speaks the kana reading, not the
+        kanji (engines misread kanji); kanji cards have none (their "reading" is an on/kun
+        list). No Japanese voice -> a message saying where to add one. Needs Android
+        **minSdk 24** (was Flutter's default 21). Side effect: with minSdk >= 23 the build
+        stores native libraries uncompressed, so the arm64 APK is ~54 MB instead of ~43 MB,
+        but the installed size is smaller (nothing extracted).
+  - [ ] Example sentence on new words in the learn walkthrough.
+  - [ ] Settings: session size, time cap, dark mode, romaji toggle.
+  - [ ] Stats page.
+  - [ ] "Practice my misses" quiz mode.
+  - [ ] Gentle daily reminder.
+  - [ ] Struggling-word (leech) handling.
+  - [ ] Kanji stroke order (KanjiVG; ask before downloading).
 - [ ] **Phase 2** — N3 tier expansion (example sentences move up into Phase 1.5).
 - [ ] **Phase 3** — grammar points as reviewable cards.
 - [ ] **Phase 4** — listening cards, optional cloud sync.
