@@ -35,6 +35,8 @@ enum QuizMode {
   multipleChoice('Multiple choice', 'Meanings, words and readings'),
   fillGap('Fill the gap', 'Real sentences with a word missing'),
   register('Formal or casual', 'Polite, humble, casual and slang words'),
+  misses('My misses', 'Words you got wrong in the last two weeks'),
+  added('My added words', 'Words you added from the Dictionary'),
   matching('Matching', 'Pair each word with its meaning'),
   typing('Typing', 'Type the reading, in kana or romaji');
 
@@ -49,6 +51,8 @@ enum QuizMode {
         multipleChoice => {QuestionKind.meaning, QuestionKind.word, QuestionKind.reading},
         fillGap => {QuestionKind.sentence},
         register => {QuestionKind.register},
+        // Card-based kinds only: register answers aren't your cards.
+        misses || added => {QuestionKind.meaning, QuestionKind.word, QuestionKind.reading, QuestionKind.sentence},
         matching || typing => const {},
       };
 
@@ -123,11 +127,24 @@ class QuizBuilder {
   /// A multiple-choice round of up to [size] questions for [mode]; empty if
   /// you haven't met any words yet (or none suit the mode). Weaker cards
   /// (lower stability) are more likely to come up.
-  Future<List<QuizQuestion>> buildRound({int size = roundSize, QuizMode mode = QuizMode.mixed}) async {
+  ///
+  /// [misses] ("vocab:12" keys) are the cards "My misses" draws from; "My
+  /// added words" draws from words you added from the Dictionary. Wrong
+  /// options still come from all your cards.
+  Future<List<QuizQuestion>> buildRound({
+    int size = roundSize,
+    QuizMode mode = QuizMode.mixed,
+    Set<String> misses = const {},
+  }) async {
     assert(mode.kinds.isNotEmpty, '$mode is not a multiple-choice mode');
-    final met = await session.metItems();
+    final all = await session.metItems();
+    final met = switch (mode) {
+      QuizMode.misses => all.where((i) => misses.contains('${i.contentTypeLabel}:${i.contentId}')).toList(),
+      QuizMode.added => all.where((i) => i.kind == ContentKind.user).toList(),
+      _ => all,
+    };
     if (met.isEmpty) return const [];
-    final pools = await _Pools.load(content, met, _random);
+    final pools = await _Pools.load(content, all, _random);
     final registerCap = mode == QuizMode.mixed ? maxRegisterQuestions : size;
 
     final questions = <QuizQuestion>[];

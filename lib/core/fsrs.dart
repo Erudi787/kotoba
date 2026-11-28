@@ -55,6 +55,16 @@ class Fsrs {
   static const double _requestRetention = 0.9;
   static const int _maximumIntervalDays = 36500;
 
+  /// FSRS's estimate of the chance you'd recall [card] at [now] (0..1), from
+  /// the same forgetting curve scheduling uses. 0 for a card never reviewed.
+  double retrievability(CardState card, {required DateTime now}) {
+    final last = card.lastReviewedAt;
+    if (last == null || card.stability <= 0) return 0;
+    final days = now.difference(last).inSeconds / Duration.secondsPerDay;
+    if (days <= 0) return 1;
+    return math.pow(1 + _factor * days / card.stability, _decay).toDouble();
+  }
+
   CardState review(CardState card, Rating rating, {DateTime? now}) {
     final reviewedAt = now ?? DateTime.now();
     final elapsedDays = card.lastReviewedAt == null

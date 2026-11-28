@@ -270,8 +270,19 @@ Matches README's "Phases", more granular. Last updated 2026-10-13.
         a `ChangeNotifier` loaded at startup from the `settings` table (so backups carry
         it; junk values ignored), shared via `PrefsScope`; changes apply live (theme
         switches immediately, Home re-counts when the session size changes).
-  - [ ] Stats page.
-  - [ ] "Practice my misses" quiz mode.
+  - [x] Stats page (chart icon on Home; `lib/data/stats.dart`,
+        `lib/features/stats/stats_screen.dart`): words / kanji / well known (stability >= 21
+        days) / days studied; "memory now" = mean FSRS retrievability (new public
+        `Fsrs.retrievability`, 90% at t = stability); 30-day retention excluding each card's
+        first review; reviews per day (14 days) and due forecast (7 days, overdue counts as
+        today) as single-hue bar charts, today labelled, every bar tappable and labelled for
+        screen readers. Informational only: no goals or "behind" messages.
+  - [x] Two more quiz modes: **My misses** (cards with a "Missed" review or a wrong quiz
+        answer in the last 14 days; quiz misses are kept in `settings` `quiz.misses`, newest
+        200, `lib/data/miss_log.dart`) and **My added words** (reviewed study-list words).
+        Card-based question kinds only; a short round when there are few words. Also fixed:
+        `grade(now:)` stamped the review log with the database clock instead of `now`
+        (same moment in the app, so no user impact; mattered for anything passing a time).
   - [ ] Gentle daily reminder.
   - [ ] Struggling-word (leech) handling.
   - [ ] Kanji stroke order (KanjiVG; ask before downloading).

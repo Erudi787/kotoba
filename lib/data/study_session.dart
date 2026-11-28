@@ -413,6 +413,10 @@ class StudySession {
             elapsedDaysSincePrior: item.state.lastReviewedAt == null
                 ? 0
                 : newState.lastReviewedAt!.difference(item.state.lastReviewedAt!).inDays,
+          ).copyWith(
+            // The review's own time (what [now] says), not the database
+            // clock, so the log and the card agree.
+            reviewedAt: Value(newState.lastReviewedAt ?? DateTime.now()),
           ),
         );
 

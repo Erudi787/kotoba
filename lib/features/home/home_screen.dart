@@ -6,6 +6,7 @@ import '../../data/prefs.dart';
 import '../../data/study_session.dart';
 import '../review/review_screen.dart';
 import '../settings/settings_screen.dart';
+import '../stats/stats_screen.dart';
 
 /// Where the app opens: today at a glance (what's due, what's new, the soft
 /// streak) and one big button into the review session. One tap from launch to
@@ -81,6 +82,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _refresh();
   }
 
+  Future<void> _openStats() => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => StatsScreen(appDb: widget.appDb)),
+      );
+
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => SettingsScreen(appDb: widget.appDb)),
@@ -107,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: IntrinsicHeight(
                       child: Column(
                         children: [
-                          _TopBar(streak: summary.streak, onSettings: _openSettings),
+                          _TopBar(streak: summary.streak, onStats: _openStats, onSettings: _openSettings),
                           const SizedBox(height: 20),
                           _WeekRow(recentDays: summary.recentDays, now: DateTime.now()),
                           Expanded(
@@ -352,9 +357,10 @@ class _Fact extends StatelessWidget {
 
 class _TopBar extends StatelessWidget {
   final StreakInfo streak;
+  final VoidCallback onStats;
   final VoidCallback onSettings;
 
-  const _TopBar({required this.streak, required this.onSettings});
+  const _TopBar({required this.streak, required this.onStats, required this.onSettings});
 
   @override
   Widget build(BuildContext context) {
@@ -394,6 +400,11 @@ class _TopBar extends StatelessWidget {
               Text('${streak.count}', style: theme.textTheme.titleMedium),
             ],
           ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.bar_chart),
+          tooltip: 'Stats',
+          onPressed: onStats,
         ),
         IconButton(
           icon: const Icon(Icons.settings_outlined),

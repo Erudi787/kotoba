@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../data/app_database.dart';
 import '../../data/content_database.dart';
 import '../../data/dictionary_database.dart';
+import '../../data/miss_log.dart';
 import '../../data/quiz.dart';
 import '../../data/quiz_formats.dart';
 import '../../data/quiz_hints.dart';
@@ -49,6 +50,7 @@ class _QuizScreenState extends State<QuizScreen> {
   late final StudySession _session = StudySession(content: widget.contentDb, app: widget.appDb);
   late final Random _random = widget.random ?? Random();
   late final SettingsStore _settings = SettingsStore(widget.appDb);
+  late final MissLog _missLog = MissLog(widget.appDb);
   static const _modeKey = 'quiz.mode';
 
   _Phase _phase = _Phase.start;
@@ -146,6 +148,7 @@ class _QuizScreenState extends State<QuizScreen> {
     if (item != null) {
       _comingBack = true;
       unawaited(_session.pullForward(item).catchError((_) {}));
+      unawaited(_missLog.recordQuizMiss(item).catchError((_) {}));
     }
   }
 
@@ -174,7 +177,8 @@ class _QuizScreenState extends State<QuizScreen> {
         _typing = await formats.typingRound();
         if (_typing.isNotEmpty) phase = _Phase.typing;
       default:
-        _round = await builder.buildRound(mode: _mode);
+        final misses = _mode == QuizMode.misses ? await _missLog.recentMisses() : const <String>{};
+        _round = await builder.buildRound(mode: _mode, misses: misses);
         if (_round.isNotEmpty) phase = _Phase.question;
     }
     if (!mounted) return;
@@ -345,6 +349,8 @@ class _ModeTile extends StatelessWidget {
     QuizMode.multipleChoice: Icons.checklist,
     QuizMode.fillGap: Icons.short_text,
     QuizMode.register: Icons.record_voice_over_outlined,
+    QuizMode.misses: Icons.replay,
+    QuizMode.added: Icons.bookmark_added_outlined,
     QuizMode.matching: Icons.compare_arrows,
     QuizMode.typing: Icons.keyboard_outlined,
   };
@@ -405,6 +411,10 @@ class _EmptyView extends StatelessWidget {
             'Try another mode, or meet a few more words first.',
         QuizMode.register => "None of the words you've met has common formal or casual alternatives yet. "
             'Try another mode, or meet a few more words first.',
+        QuizMode.misses => 'Nothing missed in the last two weeks. Nice. '
+            'Words you get wrong in reviews or quizzes show up here.',
+        QuizMode.added => "Words you add from the Dictionary show up here once you've reviewed them "
+            'once. Open a word in the Dictionary and tap "Add to my study list".',
         _ => 'The quiz uses words from your reviews. Do a session on Home, then come back.',
       };
 

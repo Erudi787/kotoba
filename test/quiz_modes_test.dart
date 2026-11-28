@@ -11,6 +11,7 @@ import 'package:kotoba/core/fsrs.dart';
 import 'package:kotoba/data/app_database.dart';
 import 'package:kotoba/data/content_database.dart';
 import 'package:kotoba/data/dictionary_database.dart';
+import 'package:kotoba/data/miss_log.dart';
 import 'package:kotoba/data/quiz.dart';
 import 'package:kotoba/data/quiz_formats.dart';
 import 'package:kotoba/data/settings_store.dart';
@@ -170,6 +171,25 @@ void main() {
     final round = await tester.runAsync(() => engines().$1.buildRound(mode: QuizMode.register));
     expect(round!.every((q) => q.kind == QuestionKind.register), isTrue);
     expect(round.length, greaterThan(QuizBuilder.maxRegisterQuestions));
+  });
+
+  testWidgets('a wrong answer in the quiz shows up in My misses', (tester) async {
+    final round = await tester.runAsync(() => engines().$1.buildRound(mode: QuizMode.multipleChoice));
+    final q = round!.first;
+    await launch(tester);
+    await startMode(tester, QuizMode.multipleChoice);
+    await tapTile(tester, q.options.firstWhere((o) => o != q.correctOption));
+    await settle(tester);
+    final misses = await tester.runAsync(() => MissLog(app).recentMisses());
+    expect(misses, contains(MissLog.keyOf(q.item!)));
+
+    // And the My misses mode now has a round about it.
+    await tester.tap(find.byTooltip('End quiz'));
+    await settle(tester);
+    await startMode(tester, QuizMode.misses);
+    // One missed word: a short round, one question of each kind about it.
+    expect(find.textContaining(RegExp(r'^1 / [1-4]$')), findsOneWidget);
+    expect(find.text('Not enough words for this yet'), findsNothing);
   });
 
   group('matching', () {
