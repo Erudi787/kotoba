@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:drift/drift.dart' show ComparableExpr;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -28,6 +29,14 @@ abstract class Reminders {
   /// Schedules the reminder at [first], then daily at the same time.
   Future<void> scheduleDaily(DateTime first);
 
+  /// A one-off test reminder at [at], separate from the daily one, so you
+  /// can close the app and check reminders actually arrive on this phone.
+  Future<void> scheduleTest(DateTime at);
+
+  /// Opens kotoba's page in the phone's settings (notifications, battery,
+  /// and on some phones auto-start). False if it couldn't.
+  Future<bool> openAppSettings();
+
   Future<void> cancel();
 }
 
@@ -35,6 +44,18 @@ abstract class Reminders {
 /// platforms (including test runs on a desktop).
 class SystemReminders implements Reminders {
   static const _id = 1;
+  static const _testId = 2;
+  static const _system = MethodChannel('kotoba/system');
+
+  static const _details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'daily_reminder',
+      'Daily reminder',
+      channelDescription: 'One gentle reminder a day to study',
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+    ),
+  );
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
 
@@ -72,19 +93,37 @@ class SystemReminders implements Reminders {
       title: 'kotoba',
       body: 'A few words are waiting. A couple of minutes is plenty.',
       scheduledDate: tz.TZDateTime.from(first, tz.local),
-      notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'daily_reminder',
-          'Daily reminder',
-          channelDescription: 'One gentle reminder a day to study',
-          importance: Importance.defaultImportance,
-          priority: Priority.defaultPriority,
-        ),
-      ),
+      notificationDetails: _details,
       // Inexact: no special "alarms" permission, and a few minutes late is fine.
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
+  }
+
+  @override
+  Future<void> scheduleTest(DateTime at) async {
+    if (!_supported) return;
+    await _setUp();
+    await _plugin.zonedSchedule(
+      id: _testId,
+      title: 'kotoba',
+      body: 'Test reminder: if you can see this, reminders work on this phone.',
+      scheduledDate: tz.TZDateTime.from(at, tz.local),
+      notificationDetails: _details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    if (!_supported) return false;
+    try {
+      return await _system.invokeMethod<bool>('openAppSettings') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
   }
 
   @override

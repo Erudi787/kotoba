@@ -31,7 +31,9 @@ Entries show readings with romaji, meanings with usage tags, real example
 sentences (Tatoeba), and **other ways to say it**, grouped from polite and
 honorific to casual and slang. Kanji pages show readings, components, words
 using the kanji, and **animated stroke order**. "Add to my study list" puts
-any word into your reviews. Recent lookups are kept.
+any word into your reviews. Before you search, it offers something to explore:
+today's word, phrase, real sentence and kanji (or "Show me others"), then your
+recent lookups.
 
 **Quiz** — short, low-stakes rounds on words you've met. Eight modes: Mixed,
 Multiple choice, Fill the gap (real sentences), Formal or casual, My misses,
@@ -120,7 +122,7 @@ and web (Android is the only target that's been run).
 
 ## Status
 
-Functionally complete for everything above, with 320 tests (many against the
+Functionally complete for everything above, with 338 tests (many against the
 real shipped data files) and checked on the phone. The visuals are still
 mostly default Material 3 with an indigo seed color and the default Flutter app
 icon: that's the open lane for UI polish (GitHub issues #1–#6).

@@ -2,7 +2,7 @@
 
 Where's where, what's what, and how far along this is. README.md has the
 product pitch and design principles; this file is the "I just cloned this,
-where do I start" doc. Last updated 2026-11-28.
+where do I start" doc. Last updated 2026-12-02.
 
 ## Directory map
 
@@ -38,12 +38,12 @@ kotoba/
 │       ├── shell/app_shell.dart      # Home | Dictionary | Quiz tabs; shared dictionary loader
 │       ├── home/home_screen.dart     # Today card, week row, met today, tricky words, Today strip
 │       ├── review/review_screen.dart # session: learn walkthrough, flashcard, rating, complete
-│       ├── dictionary/               # search, entry, kanji page, stroke order, credits, tag labels
+│       ├── dictionary/               # landing page (Today + recents), search, entry, kanji page, stroke order, credits
 │       ├── quiz/                     # quiz_screen (modes, multiple choice), matching_view, typing_view, quiz_widgets
 │       ├── stats/stats_screen.dart   # counts, recall estimate, bar charts
 │       └── settings/settings_screen.dart # study, reminder, appearance, your data, about
 │
-├── test/                             # ~320 tests; see Testing below
+├── test/                             # ~340 tests; see Testing below
 ├── tool/seed_db/                     # offline data builders (Python), see its README
 │   ├── build_content_db.py           # -> assets/seed/content.sqlite      (JMdict + KANJIDIC2 + KRADFILE)
 │   ├── build_dictionary_db.py        # -> assets/seed/dictionary.sqlite.gz
@@ -124,7 +124,14 @@ sentence on the back. Example sentences in a session come from the dictionary
 **only if it's already unpacked** (`DictionaryDatabase.readyOnDisk`), so a
 review never triggers the slow first-run unpack.
 
-**The dictionary** — `AppShell` owns one shared, memoized loader used by both
+**The dictionary** — with the search box empty it shows a landing page
+(`discover_view.dart`): today's word, phrase, sentence and kanji from
+`DictionaryDatabase.dailyPicks(seed)` (seed = the day, so the set is stable all
+day; "Show me others" bumps it), then recent lookups. Picks are everyday
+material: common words written with kanji, common set expressions (JMdict
+`exp`), short example sentences of common words, school-grade kanji.
+
+`AppShell` owns one shared, memoized loader used by both
 the Dictionary and Quiz tabs (two first-run unpacks at once would race on the
 same file). English search ranks exact meanings in Dart (common, kanji-written
 over kana-only, position of the meaning, fewer meanings, then JMdict's
@@ -155,11 +162,28 @@ scheduled notification whenever Home refreshes or the setting changes; once
 you've studied today, the next one moves to tomorrow (`nextReminder`, pure).
 Inexact alarm mode, so no exact-alarm permission. A no-op off Android.
 
+Some Android skins block it, and the app can't override that. On the test phone
+(itel, Transsion "Griffin" background manager) the alarm fires on time but the
+OS drops the broadcast to kotoba's receiver when the app isn't running:
+`Griffin/ComponentManager: Limit sendBroadcastP ... ScheduledNotificationReceiver
+... for 3rd-died`. The fix is the user allowing auto-start (Phone Master) and
+unrestricted battery. Settings explains this under the reminder and offers
+"Send a test in 1 minute" (a one-off, separate id) and "App settings" (a
+`kotoba/system` method channel in `MainActivity.kt`). To debug on a phone:
+`adb shell dumpsys alarm | grep -A4 kotoba` (is it scheduled?) and
+`adb logcat | grep -i -E "kotoba|Griffin"` at the scheduled minute.
+
 **Platform wrappers** (`Speech`, `Reminders`) are interfaces with a global
 instance (`speech`, `reminders`) that tests replace with fakes; the real ones
 never throw into the UI.
 
 ## Android configuration
+
+Toolchain (Flutter 3.50.1): Gradle 9.5.0, Android Gradle Plugin 9.3.1, Kotlin
+2.4.20, Java 17, matching Flutter's own app template. Flutter 3.50 refuses to
+build with Gradle older than 9.3.1. `gradle.properties` keeps the migrator's
+`android.builtInKotlin=false` / `android.newDsl=false`; Jetifier is off (AGP 9
+dropped it; nothing here needs it).
 
 In `android/app/build.gradle.kts` and the manifest, each for a reason:
 
@@ -209,8 +233,14 @@ Then add a migration step (and its revert SQL) and a migration test.
 
 ## Dev environment (things that bit us)
 
-- **JDK 21.** Gradle 8.12 can't run on JDK 24/25 (`Unsupported class file
-  major version 68`). Pin it with `flutter config --jdk-dir="<jdk-21>"`.
+- **JDK 21.** Pin it with `flutter config --jdk-dir="<jdk-21>"`; newer JDKs
+  have broken Gradle releases before (`Unsupported class file major version`).
+- **Flutter upgrades can require Android toolchain upgrades.** 3.50 needed
+  Gradle 9.3.1+ (error: "Your project's Gradle version ... is lower than
+  Flutter's minimum supported version"). Compare with the template versions in
+  `<flutter>/packages/flutter_tools/lib/src/android/gradle_utils.dart`.
+- **Running `flutter test` from Git Bash** can fail with `'C:\Users\Elwison' is
+  not recognized` (space in the path); run it from PowerShell.
 - **Spaces in the Windows user name break repeat builds** (Flutter 3.32.4):
   `Failed to create parent directory 'C:\Users\Elwison' ...`. Flutter's
   depfile escapes the space and Gradle mis-parses it. Delete

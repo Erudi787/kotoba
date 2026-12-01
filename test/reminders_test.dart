@@ -14,8 +14,10 @@ import 'package:kotoba/main.dart';
 class FakeReminders implements Reminders {
   bool allow;
   final scheduled = <DateTime>[];
+  final tests = <DateTime>[];
   int cancels = 0;
   int asks = 0;
+  int settingsOpened = 0;
   FakeReminders({this.allow = true});
 
   @override
@@ -26,6 +28,15 @@ class FakeReminders implements Reminders {
 
   @override
   Future<void> scheduleDaily(DateTime first) async => scheduled.add(first);
+
+  @override
+  Future<void> scheduleTest(DateTime at) async => tests.add(at);
+
+  @override
+  Future<bool> openAppSettings() async {
+    settingsOpened++;
+    return true;
+  }
 
   @override
   Future<void> cancel() async => cancels++;
@@ -161,6 +172,26 @@ void main() {
       expect(find.textContaining('Notifications are off for kotoba'), findsOneWidget);
     });
 
+    testWidgets('once on, explains phone restrictions and offers a test and app settings', (tester) async {
+      await openSettings(tester);
+      await tester.tap(find.text('Daily reminder'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Send a test in 1 minute'), 100, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('block reminders'), findsOneWidget);
+
+      final before = DateTime.now();
+      await tester.tap(find.text('Send a test in 1 minute'));
+      await tester.pumpAndSettle();
+      expect(fake.tests, hasLength(1));
+      expect(fake.tests.single.difference(before).inSeconds, inInclusiveRange(55, 65));
+      expect(fake.scheduled.last, isNot(fake.tests.single), reason: 'the daily one is untouched');
+      expect(find.textContaining('Test reminder in about a minute'), findsOneWidget);
+
+      await tester.tap(find.text('App settings'));
+      await tester.pumpAndSettle();
+      expect(fake.settingsOpened, 1);
+    });
+
     testWidgets('turning it off cancels it', (tester) async {
       await openSettings(tester);
       await tester.tap(find.text('Daily reminder'));
@@ -179,6 +210,10 @@ class _Broken implements Reminders {
   Future<bool> requestPermission() async => throw Exception('no');
   @override
   Future<void> scheduleDaily(DateTime first) async => throw Exception('no');
+  @override
+  Future<void> scheduleTest(DateTime at) async => throw Exception('no');
+  @override
+  Future<bool> openAppSettings() async => throw Exception('no');
   @override
   Future<void> cancel() async => throw Exception('no');
 }
