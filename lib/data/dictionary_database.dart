@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -58,7 +59,58 @@ class DictionaryDatabase {
   /// Whether the stroke order file is attached (as schema `sk`).
   final bool hasStrokes;
 
-  DictionaryDatabase._(this._db, {required this.hasExamples, required this.hasStrokes});
+  /// The files this was opened from, so slow work (browse lists) can open
+  /// its own read-only connection on a background isolate.
+  final String _path;
+  final String? _sentencesPath;
+
+  DictionaryDatabase._(
+    this._db, {
+    required this.hasExamples,
+    required this.hasStrokes,
+    required String path,
+    String? sentencesPath,
+  })  : _path = path,
+        _sentencesPath = sentencesPath;
+
+  // Browse lists, kept once built: reopening a category is instant.
+  final Map<String, BrowseIndex> _browseCache = {};
+  List<int>? _sentenceOrderCache;
+
+  /// [browse], but off the UI thread (a 30k-word list takes a moment on a
+  /// budget phone) and cached for the life of this database.
+  Future<BrowseIndex> browseInBackground(BrowseCategory category, {bool includeRare = false}) async {
+    final key = '${category.name}:${includeRare && category.hasRare}';
+    final cached = _browseCache[key];
+    if (cached != null) return cached;
+    final path = _path;
+    final index = await Isolate.run(() {
+      final db = DictionaryDatabase.openFile(path);
+      try {
+        return db.browse(category, includeRare: includeRare);
+      } finally {
+        db.close();
+      }
+    });
+    return _browseCache[key] = index;
+  }
+
+  /// [sentenceOrder], off the UI thread and cached.
+  Future<List<int>> sentenceOrderInBackground() async {
+    final cached = _sentenceOrderCache;
+    if (cached != null) return cached;
+    if (!hasExamples) return const [];
+    final path = _path, sentences = _sentencesPath;
+    final order = await Isolate.run(() {
+      final db = DictionaryDatabase.openFile(path, sentencesPath: sentences);
+      try {
+        return db.sentenceOrder();
+      } finally {
+        db.close();
+      }
+    });
+    return _sentenceOrderCache = order;
+  }
 
   /// Opens a ready-to-use (already inflated) dictionary file read-only, with
   /// the example sentences and stroke order files attached when their paths
@@ -78,10 +130,13 @@ class DictionaryDatabase {
       }
     }
 
+    final examples = attach(sentencesPath, 'ex');
     return DictionaryDatabase._(
       db,
-      hasExamples: attach(sentencesPath, 'ex'),
+      hasExamples: examples,
       hasStrokes: attach(strokesPath, 'sk'),
+      path: path,
+      sentencesPath: examples ? sentencesPath : null,
     );
   }
 
@@ -291,6 +346,129 @@ class DictionaryDatabase {
     x = (x * 0x5bd1e995) & 0x7fffffff;
     x ^= x >> 15;
     return x;
+  }
+
+  // ------------------------------------------------------------- browse
+
+  /// Where each category's entries come from: conditions on the entry (`e`)
+  /// and its first sense (`s0`), using JMdict's own part-of-speech and usage
+  /// tags. `,tag,` matching keeps `v1` from matching `v1-s` and so on.
+  static String _browseWhere(BrowseCategory c) {
+    String pos(String tag) => "(',' || s0.pos || ',') LIKE '%,$tag,%'";
+    String misc(String tag) => "(',' || s0.misc || ',') LIKE '%,$tag,%'";
+    return switch (c) {
+      BrowseCategory.words => '1',
+      BrowseCategory.nouns => pos('n'),
+      BrowseCategory.verbs =>
+        "(',' || s0.pos) GLOB '*,v[15kz]*' OR ${pos('vs-i')} OR ${pos('vs-s')}",
+      BrowseCategory.iAdjectives => pos('adj-i'),
+      BrowseCategory.naAdjectives => pos('adj-na'),
+      BrowseCategory.adverbs => pos('adv'),
+      BrowseCategory.phrases => pos('exp'),
+      BrowseCategory.idioms => misc('yoji'),
+      BrowseCategory.proverbs => misc('proverb'),
+      BrowseCategory.onomatopoeia => misc('on-mim'),
+      BrowseCategory.polite => '${misc('hon')} OR ${misc('hum')} OR ${misc('pol')}',
+      BrowseCategory.casual => '${misc('col')} OR ${misc('sl')} OR ${misc('net-sl')}',
+      BrowseCategory.loanwords => "e.headword = e.reading AND unicode(e.reading) BETWEEN 12449 AND 12538",
+      BrowseCategory.counters => pos('ctr'),
+      BrowseCategory.particles => pos('prt'),
+      BrowseCategory.abbreviations => misc('abbr'),
+    };
+  }
+
+  /// [category]'s entries in dictionary order (by reading, hiragana and
+  /// katakana interfiled, が next to か), with where each kana row starts.
+  /// Common words only unless [includeRare] (ignored where it doesn't apply).
+  BrowseIndex browse(BrowseCategory category, {bool includeRare = false}) {
+    final rare = includeRare && category.hasRare;
+    final rows = _db.select('''
+      SELECT e.id, e.reading FROM entry e
+      JOIN sense s0 ON s0.entry_id = e.id AND s0.idx = 0
+      WHERE (${_browseWhere(category)}) ${rare ? '' : 'AND e.common = 1'}''');
+    final items = [for (final r in rows) (r['id'] as int, toHiragana(r['reading'] as String))]
+      ..sort((a, b) {
+        final byReading = a.$2.compareTo(b.$2);
+        return byReading != 0 ? byReading : a.$1.compareTo(b.$1);
+      });
+    final sections = <(String, int)>[];
+    final seen = <String>{};
+    for (var i = 0; i < items.length; i++) {
+      final row = kanaRow(items[i].$2);
+      if (seen.add(row)) sections.add((row, i));
+    }
+    // Kana rows in dictionary order, everything else ('#') last.
+    sections.sort((a, b) => kanaRowOrder.indexOf(a.$1).compareTo(kanaRowOrder.indexOf(b.$1)));
+    return BrowseIndex(
+      ids: [for (final it in items) it.$1],
+      readings: [for (final it in items) it.$2],
+      sections: sections,
+    );
+  }
+
+  /// Search-result rows for [ids], in the same order.
+  List<SearchHit> hitsFor(List<int> ids) {
+    if (ids.isEmpty) return const [];
+    final rows = _db.select(
+      'SELECT $_hitColumns FROM entry e WHERE e.id IN (${List.filled(ids.length, '?').join(',')})',
+      ids,
+    );
+    final byId = {for (final r in rows) r['id'] as int: _hit(r)};
+    return [for (final id in ids) if (byId[id] case final h?) h];
+  }
+
+  /// Kanji in [group], most frequent first (those without a frequency last).
+  List<KanjiBrief> kanjiIn(KanjiGroup group) {
+    final rows = _db.select(
+      'SELECT character, meanings FROM kanji_info '
+      'WHERE grade IN (${List.filled(group.grades.length, '?').join(',')}) '
+      'ORDER BY freq IS NULL, freq, character',
+      group.grades,
+    );
+    return [
+      for (final r in rows)
+        KanjiBrief(
+          character: r['character'] as String,
+          meanings: (r['meanings'] as String).split(',').map((m) => m.trim()).take(2).join(', '),
+        ),
+    ];
+  }
+
+  /// Every example sentence, shortest (easiest) first: their ids. Page with
+  /// [sentencesFor].
+  List<int> sentenceOrder() {
+    if (!hasExamples) return const [];
+    return [for (final r in _db.select('SELECT id FROM ex.sentence ORDER BY length(jp), id')) r['id'] as int];
+  }
+
+  /// The sentences with [ids], in that order, each with the word it's the
+  /// best example of (to open).
+  List<DailySentence> sentencesFor(List<int> ids) {
+    if (!hasExamples || ids.isEmpty) return const [];
+    final rows = _db.select('''
+      SELECT t.id, t.jp, t.en, x.entry_id, e.headword, x.surface
+      FROM ex.sentence t
+      JOIN ex.example x ON x.sentence_id = t.id
+      JOIN entry e ON e.id = x.entry_id
+      WHERE t.id IN (${List.filled(ids.length, '?').join(',')})
+      ORDER BY x.rank, e.common DESC, e.freq_rank''', ids);
+    final byId = <int, DailySentence>{};
+    for (final r in rows) {
+      byId.putIfAbsent(
+        r['id'] as int,
+        () => DailySentence(
+          sentence: ExampleSentence(
+            id: r['id'] as int,
+            japanese: r['jp'] as String,
+            english: r['en'] as String,
+            surface: r['surface'] as String,
+          ),
+          entryId: r['entry_id'] as int,
+          headword: r['headword'] as String,
+        ),
+      );
+    }
+    return [for (final id in ids) if (byId[id] case final s?) s];
   }
 
   // -------------------------------------------------------------- search

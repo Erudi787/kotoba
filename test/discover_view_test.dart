@@ -56,6 +56,9 @@ void main() {
           onShuffle: () => opened.add('shuffle'),
           onClearRecents: () => opened.add('clear'),
           onCredits: () => opened.add('credits'),
+          onBrowse: (c) => opened.add('browse:${c.name}'),
+          onBrowseKanji: () => opened.add('browse:kanji'),
+          onBrowseSentences: () => opened.add('browse:sentences'),
         ),
       ),
     ));
@@ -83,7 +86,22 @@ void main() {
     expect(opened, ['entry:1', 'entry:2', 'entry:4', 'shuffle', 'kanji:食']);
   });
 
-  testWidgets('nothing picked and nothing recent: just credits, no empty headings', (tester) async {
+  testWidgets('Browse offers every category, kanji and sentences', (tester) async {
+    final opened = await show(tester);
+    await tester.scrollUntilVisible(find.text('BROWSE'), 200, scrollable: find.byType(Scrollable).first);
+    for (final c in BrowseCategory.values) {
+      expect(find.text(c.label), findsOneWidget, reason: c.label);
+    }
+    for (final chip in ['Verbs', 'Kanji by grade', 'Sentences']) {
+      await tester.ensureVisible(find.text(chip));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(chip));
+      await tester.pumpAndSettle();
+    }
+    expect(opened, ['browse:verbs', 'browse:kanji', 'browse:sentences']);
+  });
+
+  testWidgets('nothing picked and nothing recent: browse and credits, no empty headings', (tester) async {
     await show(tester, picks: const DailyPicks(), recentList: const []);
     expect(find.text('TODAY'), findsNothing);
     expect(find.text('RECENT'), findsNothing);

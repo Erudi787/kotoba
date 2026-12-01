@@ -86,6 +86,104 @@ class ExampleSentence {
   });
 }
 
+/// Ways to browse the dictionary like a book: by kind of word, in
+/// dictionary (あいうえお) order. Classified by each entry's first sense, the
+/// way JMdict tags it.
+enum BrowseCategory {
+  words('Words', 'Every common word'),
+  nouns('Nouns', 'Things, people, places, ideas'),
+  verbs('Verbs', 'Doing words: 食べる, 行く, 話す'),
+  iAdjectives('い-adjectives', 'Describing words ending in い: 高い, 新しい'),
+  naAdjectives('な-adjectives', 'Describing words that take な: 静か, 便利'),
+  adverbs('Adverbs', 'How, when, how much: とても, もう, ゆっくり'),
+  phrases('Phrases', 'Set expressions: お疲れ様です, 何とか'),
+  idioms('Four-character idioms', '四字熟語: 一石二鳥'),
+  proverbs('Proverbs', 'Sayings: 猿も木から落ちる'),
+  onomatopoeia('Onomatopoeia', 'Sound and feeling words: どきどき, ぺらぺら'),
+  polite('Polite & honorific', 'Respectful and humble words'),
+  casual('Casual & slang', 'Spoken, informal words'),
+  loanwords('Loanwords', 'Katakana words from other languages'),
+  counters('Counters', 'Counting words: 本, 枚, 匹'),
+  particles('Particles', 'Small grammar words: は, が, を, に'),
+  abbreviations('Abbreviations', 'Shortened words: バイト, コンビニ');
+
+  final String label;
+  final String description;
+  const BrowseCategory(this.label, this.description);
+
+  /// Whether "include rare words" applies. The broadest lists stay common
+  /// only (all of JMdict is 218k entries).
+  bool get hasRare => this != words && this != loanwords;
+
+  /// Categories with too few common entries to be worth a list start with
+  /// rare ones included.
+  bool get rareByDefault => this == proverbs;
+}
+
+/// A browse list in dictionary order: entry ids, each one's reading in
+/// hiragana (the sort key), and where each kana row starts (あ, か, さ...).
+class BrowseIndex {
+  final List<int> ids;
+  final List<String> readings;
+
+  /// (row label, index of its first entry), in order; only rows that occur.
+  final List<(String, int)> sections;
+
+  const BrowseIndex({required this.ids, required this.readings, required this.sections});
+
+  int get length => ids.length;
+}
+
+/// A kanji in a browse grid: the character and its first meanings.
+class KanjiBrief {
+  final String character;
+  final String meanings;
+
+  const KanjiBrief({required this.character, required this.meanings});
+}
+
+/// Kanji groups to browse, by when Japanese schoolchildren learn them.
+enum KanjiGroup {
+  grade1('Grade 1', [1]),
+  grade2('Grade 2', [2]),
+  grade3('Grade 3', [3]),
+  grade4('Grade 4', [4]),
+  grade5('Grade 5', [5]),
+  grade6('Grade 6', [6]),
+  secondary('Secondary school', [8]),
+  names('Used in names', [9, 10]);
+
+  final String label;
+  final List<int> grades;
+  const KanjiGroup(this.label, this.grades);
+}
+
+/// The kana row a hiragana reading files under in a Japanese dictionary
+/// (が under か, ぱ under は, ゃ under や), or '#' for anything else.
+String kanaRow(String hiragana) {
+  if (hiragana.isEmpty) return '#';
+  final c = hiragana[0];
+  for (final (row, members) in _kanaRows) {
+    if (members.contains(c)) return row;
+  }
+  return '#';
+}
+
+const kanaRowOrder = ['あ', 'か', 'さ', 'た', 'な', 'は', 'ま', 'や', 'ら', 'わ', '#'];
+
+const _kanaRows = [
+  ('あ', 'ぁあぃいぅうゔぇえぉお'),
+  ('か', 'かがきぎくぐけげこごゕゖ'),
+  ('さ', 'さざしじすずせぜそぞ'),
+  ('た', 'ただちぢっつづてでとど'),
+  ('な', 'なにぬねの'),
+  ('は', 'はばぱひびぴふぶぷへべぺほぼぽ'),
+  ('ま', 'まみむめも'),
+  ('や', 'ゃやゅゆょよ'),
+  ('ら', 'らりるれろ'),
+  ('わ', 'ゎわゐゑをん'),
+];
+
 /// A real sentence for the Dictionary's "Today" set, with the word it's an
 /// example of (tapping it opens that word).
 class DailySentence {

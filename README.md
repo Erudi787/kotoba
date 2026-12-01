@@ -32,8 +32,11 @@ sentences (Tatoeba), and **other ways to say it**, grouped from polite and
 honorific to casual and slang. Kanji pages show readings, components, words
 using the kanji, and **animated stroke order**. "Add to my study list" puts
 any word into your reviews. Before you search, it offers something to explore:
-today's word, phrase, real sentence and kanji (or "Show me others"), then your
-recent lookups.
+today's word, phrase, real sentence and kanji (or "Show me others"), and you
+can **browse** it like a book: by kind of word (verbs, adjectives, phrases,
+four-character idioms, proverbs, onomatopoeia, polite or casual words,
+loanwords, counters, particles...) in あいうえお order with a kana index, kanji
+by school grade, or all 61k example sentences, shortest first.
 
 **Quiz** — short, low-stakes rounds on words you've met. Eight modes: Mixed,
 Multiple choice, Fill the gap (real sentences), Formal or casual, My misses,

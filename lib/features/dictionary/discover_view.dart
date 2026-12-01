@@ -7,7 +7,8 @@ import 'entry_screen.dart' show highlighted;
 
 /// What the Dictionary shows before you type: a word, a phrase, a sentence and
 /// a kanji to explore today (tap any to open it; "Show me others" for a new
-/// set), then your recent lookups, then credits. It's a dictionary in a
+/// set), ways to browse the whole dictionary (by kind of word, kanji by grade,
+/// sentences), then your recent lookups, then credits. It's a dictionary in a
 /// learning app, so there's always something to discover, not just a box.
 class DiscoverView extends StatelessWidget {
   final DailyPicks picks;
@@ -17,6 +18,9 @@ class DiscoverView extends StatelessWidget {
   final VoidCallback onShuffle;
   final VoidCallback onClearRecents;
   final VoidCallback onCredits;
+  final ValueChanged<BrowseCategory> onBrowse;
+  final VoidCallback onBrowseKanji;
+  final VoidCallback onBrowseSentences;
 
   const DiscoverView({
     super.key,
@@ -27,6 +31,9 @@ class DiscoverView extends StatelessWidget {
     required this.onShuffle,
     required this.onClearRecents,
     required this.onCredits,
+    required this.onBrowse,
+    required this.onBrowseKanji,
+    required this.onBrowseSentences,
   });
 
   @override
@@ -66,6 +73,33 @@ class DiscoverView extends StatelessWidget {
           if (p.kanji case final k?) _KanjiCard(kanji: k, onTap: () => onOpenKanji(k.character)),
             ],
           ),
+        Column(
+          key: const ValueKey('discover-browse'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 12),
+            Text('BROWSE', style: label),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final c in BrowseCategory.values)
+                  ActionChip(label: Text(c.label), onPressed: () => onBrowse(c)),
+                ActionChip(
+                  avatar: const Icon(Icons.grid_view, size: 18),
+                  label: const Text('Kanji by grade'),
+                  onPressed: onBrowseKanji,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.format_quote, size: 18),
+                  label: const Text('Sentences'),
+                  onPressed: onBrowseSentences,
+                ),
+              ],
+            ),
+          ],
+        ),
         if (recents.isNotEmpty)
           Column(
             key: const ValueKey('discover-recent'),

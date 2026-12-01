@@ -38,7 +38,7 @@ kotoba/
 │       ├── shell/app_shell.dart      # Home | Dictionary | Quiz tabs; shared dictionary loader
 │       ├── home/home_screen.dart     # Today card, week row, met today, tricky words, Today strip
 │       ├── review/review_screen.dart # session: learn walkthrough, flashcard, rating, complete
-│       ├── dictionary/               # landing page (Today + recents), search, entry, kanji page, stroke order, credits
+│       ├── dictionary/               # landing page (Today, Browse, recents), browse lists, search, entry, kanji page, stroke order, credits
 │       ├── quiz/                     # quiz_screen (modes, multiple choice), matching_view, typing_view, quiz_widgets
 │       ├── stats/stats_screen.dart   # counts, recall estimate, bar charts
 │       └── settings/settings_screen.dart # study, reminder, appearance, your data, about
@@ -130,6 +130,16 @@ review never triggers the slow first-run unpack.
 day; "Show me others" bumps it), then recent lookups. Picks are everyday
 material: common words written with kanji, common set expressions (JMdict
 `exp`), short example sentences of common words, school-grade kanji.
+
+Browsing (`browse_screens.dart`): `BrowseCategory` (16 kinds of word, from each
+entry's first-sense JMdict tags) -> `DictionaryDatabase.browse` returns the
+ids in dictionary order (reading as hiragana, so katakana interfiles and が
+sits by か) with where each あかさたな row starts; rows are fetched 40 at a
+time (`hitsFor`). Common words only unless "Include rare words". Building a big
+list (30k words) takes a moment on a budget phone, so screens use
+`browseInBackground`: a separate read-only connection on a background
+isolate, cached per category. Kanji by school grade (`kanjiIn`) and sentences
+shortest first (`sentenceOrder` / `sentencesFor`) work the same way.
 
 `AppShell` owns one shared, memoized loader used by both
 the Dictionary and Quiz tabs (two first-run unpacks at once would race on the

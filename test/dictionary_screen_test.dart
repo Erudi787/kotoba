@@ -235,6 +235,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(recentSection, findsNothing);
+      await tester.scrollUntilVisible(find.text('TODAY'), -200, scrollable: find.byType(Scrollable).last);
       expect(find.text('TODAY'), findsOneWidget);
     });
   });

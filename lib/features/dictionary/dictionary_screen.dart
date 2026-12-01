@@ -6,6 +6,7 @@ import '../../data/app_database.dart' show RecentLookup;
 import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
+import 'browse_screens.dart';
 import 'credits_screen.dart';
 import 'discover_view.dart';
 import 'entry_screen.dart';
@@ -91,6 +92,14 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
       _shuffles++;
       _picks = _pickFor(db);
     });
+  }
+
+  /// Opens a browse screen; lookups made from it show up in Recent on return.
+  Future<void> _push(Widget Function(DictionaryDatabase db) screen) async {
+    final db = _db;
+    if (db == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen(db)));
+    if (mounted) await _loadRecents();
   }
 
   Future<void> _openKanji(String character) async {
@@ -206,6 +215,9 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
         onCredits: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const CreditsScreen()),
         ),
+        onBrowse: (c) => _push((db) => BrowseScreen(db: db, activity: widget.activity, category: c)),
+        onBrowseKanji: () => _push((db) => KanjiBrowseScreen(db: db, activity: widget.activity)),
+        onBrowseSentences: () => _push((db) => SentenceBrowseScreen(db: db, activity: widget.activity)),
       );
     }
     if (_hits.isEmpty) {
