@@ -11,6 +11,7 @@ import '../../data/app_database.dart';
 import '../../data/backup.dart';
 import '../../data/prefs.dart';
 import '../dictionary/credits_screen.dart';
+import '../setup/reminder_setup_screen.dart';
 
 /// Hands a file to the system share sheet (Drive, email, Files...).
 typedef ShareFile = Future<void> Function(File file);
@@ -153,20 +154,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await syncReminder(widget.appDb, prefs);
   }
 
-  Future<void> _sendTest() async {
-    try {
-      await reminders.scheduleTest(DateTime.now().add(const Duration(minutes: 1)));
-      if (mounted) _say('Test reminder in about a minute. Close kotoba and wait for it.');
-    } catch (_) {
-      if (mounted) _say("Couldn't schedule a test reminder.");
-    }
-  }
-
-  Future<void> _openAppSettings() async {
-    final opened = await reminders.openAppSettings().catchError((_) => false);
-    if (!opened && mounted) _say('Open Android Settings > Apps > kotoba.');
-  }
-
   Future<void> _pickReminderTime(Prefs prefs) async {
     final picked = await showTimePicker(
       context: context,
@@ -231,29 +218,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 onTap: () => _pickReminderTime(prefs),
               ),
-            if (prefs.reminderOn)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Some phones (itel, Tecno, Infinix and others) block reminders from apps '
-                      "that aren't open. If yours doesn't arrive, allow kotoba to auto-start "
-                      '(in Phone Master or the app\'s settings) and set its battery use to '
-                      'no restrictions.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        TextButton(onPressed: _sendTest, child: const Text('Send a test in 1 minute')),
-                        TextButton(onPressed: _openAppSettings, child: const Text('App settings')),
-                      ],
-                    ),
-                  ],
-                ),
+            ListTile(
+              leading: const Icon(Icons.verified_outlined),
+              title: const Text('Make sure reminders arrive'),
+              subtitle: const Text("What your phone has to allow, and a test"),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => ReminderSetupScreen(appDb: widget.appDb)),
               ),
+            ),
             const Divider(),
             _Heading('APPEARANCE', color: muted),
             _Choices<ThemeMode>(

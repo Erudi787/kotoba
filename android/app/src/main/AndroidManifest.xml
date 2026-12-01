@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Daily reminder (optional, off by default): re-arm it after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Reminder setup: ask Android to let kotoba run in the background, so the
+         daily reminder isn't held back by battery optimisation. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
         android:label="kotoba"
         android:name="${applicationName}"
@@ -57,5 +60,15 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
+        <!-- Reminder setup: phone makers' auto-start pages (Android 11+ hides
+             other apps' activities unless they're listed here). -->
+        <intent>
+            <action android:name="com.cyin.himgr.applicationmanager.view.activities.AUTO_START_ACTIVITY"/>
+        </intent>
+        <package android:name="com.transsion.phonemaster"/>
+        <package android:name="com.miui.securitycenter"/>
+        <package android:name="com.coloros.safecenter"/>
+        <package android:name="com.vivo.permissionmanager"/>
+        <package android:name="com.huawei.systemmanager"/>
     </queries>
 </manifest>

@@ -68,7 +68,7 @@ touches another, and so your progress lives in exactly one place.
 | `kotoba_review_state.sqlite` | **your progress**: FSRS state, review history, study list, recent lookups, settings | the app | drift (`AppDatabase`) | drift migrations, now **v3** |
 | `content.sqlite` | the N5/N4 study deck: ~9.2k words, 284 kanji, frequency ranks, components | `build_content_db.py` (asset, 0.6 MB) | drift (`ContentDatabase`) | `user_version` must equal `_expectedContentSchemaVersion` (**4**), else re-copied |
 | `kotoba_dictionary.sqlite` | all of JMdict (218k entries) + KANJIDIC2 (13k kanji), FTS5 English search | `build_dictionary_db.py` (30 MB gz -> 73 MB) | raw `sqlite3`, read-only | `dictionarySchemaVersion` (**1**) |
-| `kotoba_sentences.sqlite` | Tatoeba: 61k sentences linked to 28k entries | `build_sentences_db.py` (3.9 MB gz) | `ATTACH ... AS ex` on the dictionary connection | `sentencesSchemaVersion` (**1**) |
+| `kotoba_sentences.sqlite` | Tatoeba: 61k sentences linked to 28k entries; `everyday` flag (0 = harsh) | `build_sentences_db.py` (3.9 MB gz) | `ATTACH ... AS ex` on the dictionary connection | `sentencesSchemaVersion` (**2**) |
 | `kotoba_strokes.sqlite` | KanjiVG stroke paths, 6,601 kanji + kana | `build_strokes_db.py` (2.7 MB gz) | `ATTACH ... AS sk` | `strokesSchemaVersion` (**1**) |
 
 Rules that matter:
@@ -139,7 +139,12 @@ time (`hitsFor`). Common words only unless "Include rare words". Building a big
 list (30k words) takes a moment on a budget phone, so screens use
 `browseInBackground`: a separate read-only connection on a background
 isolate, cached per category. Kanji by school grade (`kanjiIn`) and sentences
-shortest first (`sentenceOrder` / `sentencesFor`) work the same way.
+shortest first (`sentenceOrder` / `sentencesFor`) work the same way. Lists a
+learner meets unasked (the sentence list, Today's sentence) skip harsh
+sentences (`everyday = 0`: a vulgar/derogatory/X-tagged word anywhere in the
+sentence, or an untagged insult like 死ね; decided at build time, 248 of 61k)
+and the sentence list starts at 5 characters, so it opens on everyday phrases.
+A word's own examples keep everything: you looked that word up.
 
 `AppShell` owns one shared, memoized loader used by both
 the Dictionary and Quiz tabs (two first-run unpacks at once would race on the
@@ -177,9 +182,21 @@ Some Android skins block it, and the app can't override that. On the test phone
 OS drops the broadcast to kotoba's receiver when the app isn't running:
 `Griffin/ComponentManager: Limit sendBroadcastP ... ScheduledNotificationReceiver
 ... for 3rd-died`. The fix is the user allowing auto-start (Phone Master) and
-unrestricted battery. Settings explains this under the reminder and offers
-"Send a test in 1 minute" (a one-off, separate id) and "App settings" (a
-`kotoba/system` method channel in `MainActivity.kt`). To debug on a phone:
+unrestricted battery. So the app walks you through it: **reminder setup**
+(`lib/features/setup/reminder_setup_screen.dart`), shown once on first launch
+(flag `setup.reminders.shown` in `settings`; Android only, so never in tests)
+and from Settings > "Make sure reminders arrive". It turns the reminder on and
+lists what the phone must allow, each with a live status and a button making
+the real request, via the `kotoba/system` method channel in `MainActivity.kt`:
+notifications (`areNotificationsEnabled`, the Android 13+ prompt), run in the
+background (`isIgnoringBatteryOptimizations` + Android's own
+`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` dialog; manifest permission
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and auto-start (opens the phone
+maker's page: Transsion Phone Master, Xiaomi, Oppo, Vivo, Huawei, listed under
+`<queries>`; Android can't report it, so it's never ticked). Statuses re-check
+when you return to the app. "Send a test in 1 minute" schedules a one-off on
+its own id. Android doesn't show runtime permissions at install time for a
+sideloaded app, so first launch is the earliest point. To debug on a phone:
 `adb shell dumpsys alarm | grep -A4 kotoba` (is it scheduled?) and
 `adb logcat | grep -i -E "kotoba|Griffin"` at the scheduled minute.
 

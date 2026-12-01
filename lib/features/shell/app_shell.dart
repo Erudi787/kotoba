@@ -4,9 +4,11 @@ import '../../data/app_database.dart';
 import '../../data/content_database.dart';
 import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
+import '../../data/settings_store.dart';
 import '../dictionary/dictionary_screen.dart';
 import '../home/home_screen.dart';
 import '../quiz/quiz_screen.dart';
+import '../setup/reminder_setup_screen.dart';
 
 /// The app's top level: Home, Dictionary and Quiz behind a bottom bar. Session
 /// screens are pushed *over* this (full screen, no bar), so a review is still
@@ -16,11 +18,16 @@ class AppShell extends StatefulWidget {
   final AppDatabase appDb;
   final DictionaryLoader dictionaryLoader;
 
+  /// Show the reminder setup once, on the first launch (Android only; off in
+  /// tests, which run on a desktop).
+  final bool firstLaunchSetup;
+
   const AppShell({
     super.key,
     required this.contentDb,
     required this.appDb,
     required this.dictionaryLoader,
+    this.firstLaunchSetup = false,
   });
 
   @override
@@ -29,6 +36,34 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+
+  static const _setupShownKey = 'setup.reminders.shown';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.firstLaunchSetup) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowSetup());
+    }
+  }
+
+  /// First launch (or first launch since this screen existed): explain what
+  /// the reminder needs, once. Marked shown before it opens, so a crash or a
+  /// swipe-away can never make it nag.
+  Future<void> _maybeShowSetup() async {
+    final store = SettingsStore(widget.appDb);
+    try {
+      if (await store.get(_setupShownKey) != null) return;
+      await store.set(_setupShownKey, 'true');
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ReminderSetupScreen(appDb: widget.appDb, firstLaunch: true)),
+    );
+    _homeShown.value++; // the reminder may have been turned on
+  }
 
   late final DictionaryActivity _activity =
       DictionaryActivity(app: widget.appDb, content: widget.contentDb);

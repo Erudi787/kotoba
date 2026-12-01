@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 
 import 'data/app_database.dart';
@@ -7,7 +9,7 @@ import 'data/prefs.dart';
 import 'features/shell/app_shell.dart';
 
 void main() {
-  runApp(KotobaApp(contentDb: ContentDatabase(), appDb: AppDatabase()));
+  runApp(KotobaApp(contentDb: ContentDatabase(), appDb: AppDatabase(), firstLaunchSetup: Platform.isAndroid));
 }
 
 class KotobaApp extends StatefulWidget {
@@ -23,7 +25,12 @@ class KotobaApp extends StatefulWidget {
     required this.contentDb,
     required this.appDb,
     this.dictionaryLoader = DictionaryDatabase.openFromAssets,
+    this.firstLaunchSetup = false,
   });
+
+  /// Show the reminder setup on first launch (the real app passes true on
+  /// Android; tests leave it off).
+  final bool firstLaunchSetup;
 
   @override
   State<KotobaApp> createState() => _KotobaAppState();
@@ -53,6 +60,7 @@ class _KotobaAppState extends State<KotobaApp> {
             contentDb: widget.contentDb,
             appDb: widget.appDb,
             dictionaryLoader: widget.dictionaryLoader,
+            firstLaunchSetup: widget.firstLaunchSetup,
           ),
         ),
       ),

@@ -37,6 +37,21 @@ abstract class Reminders {
   /// and on some phones auto-start). False if it couldn't.
   Future<bool> openAppSettings();
 
+  /// Whether kotoba's notifications are switched on for this phone.
+  Future<bool> notificationsAllowed();
+
+  /// Whether Android lets kotoba run in the background unrestricted (exempt
+  /// from battery optimisation).
+  Future<bool> backgroundAllowed();
+
+  /// Shows Android's own "let kotoba run in the background?" dialog. False if
+  /// it couldn't be shown.
+  Future<bool> requestBackground();
+
+  /// Opens the phone maker's auto-start page (Phone Master on itel, Tecno and
+  /// Infinix). False on phones without one we know.
+  Future<bool> openAutoStart();
+
   Future<void> cancel();
 }
 
@@ -115,10 +130,26 @@ class SystemReminders implements Reminders {
   }
 
   @override
-  Future<bool> openAppSettings() async {
+  Future<bool> openAppSettings() => _call('openAppSettings');
+
+  @override
+  Future<bool> notificationsAllowed() => _call('notificationsEnabled');
+
+  @override
+  Future<bool> backgroundAllowed() => _call('backgroundAllowed');
+
+  @override
+  Future<bool> requestBackground() => _call('requestBackground');
+
+  @override
+  Future<bool> openAutoStart() => _call('openAutoStart');
+
+  /// A yes/no from the app's own Android code (MainActivity.kt); false when
+  /// it isn't there (not Android) or fails.
+  Future<bool> _call(String method) async {
     if (!_supported) return false;
     try {
-      return await _system.invokeMethod<bool>('openAppSettings') ?? false;
+      return await _system.invokeMethod<bool>(method) ?? false;
     } on PlatformException {
       return false;
     } on MissingPluginException {
