@@ -225,6 +225,74 @@ class DictionaryDatabase {
     ];
   }
 
+  // ----------------------------------------------------------- discover
+
+  /// A word, a phrase, a sentence and a kanji to explore, the same for the
+  /// same [seed] (the app passes the day, so the set changes daily; "show me
+  /// others" passes another). Drawn from everyday material: common words
+  /// written with kanji, common set expressions (JMdict `exp`), short example
+  /// sentences of common words, and kanji taught in school grades 1-6.
+  DailyPicks dailyPicks(int seed) {
+    T? nth<T>(String from, int salt, T Function(Row) read, {String columns = 'e.id'}) {
+      final count = _db.select('SELECT count(*) AS n $from').first['n'] as int;
+      if (count == 0) return null;
+      final rows = _db.select('SELECT $columns $from LIMIT 1 OFFSET ?', [_mix(seed, salt) % count]);
+      return rows.isEmpty ? null : read(rows.first);
+    }
+
+    SearchHit? hit(String from, int salt) => nth(from, salt, _hit, columns: _hitColumns);
+
+    final word = hit(
+      'FROM entry e WHERE e.common = 1 AND e.freq_rank <= 24 AND e.headword != e.reading ORDER BY e.id',
+      1,
+    );
+    final phrase = hit(
+      "FROM entry e JOIN sense s0 ON s0.entry_id = e.id AND s0.idx = 0 "
+      "WHERE e.common = 1 AND (',' || s0.pos || ',') LIKE '%,exp,%' ORDER BY e.id",
+      2,
+    );
+    final sentence = !hasExamples
+        ? null
+        : nth(
+            'FROM ex.example x JOIN ex.sentence t ON t.id = x.sentence_id JOIN entry e ON e.id = x.entry_id '
+            'WHERE x.rank = 0 AND e.common = 1 AND length(t.jp) BETWEEN 6 AND 18 ORDER BY x.entry_id',
+            3,
+            (r) => DailySentence(
+              sentence: ExampleSentence(
+                id: r['sid'] as int,
+                japanese: r['jp'] as String,
+                english: r['en'] as String,
+                surface: r['surface'] as String,
+              ),
+              entryId: r['entry_id'] as int,
+              headword: r['headword'] as String,
+            ),
+            columns: 'x.entry_id, e.headword, t.id AS sid, t.jp, t.en, x.surface',
+          );
+    final kanjiChar = nth(
+      'FROM kanji_info WHERE grade BETWEEN 1 AND 6 ORDER BY character',
+      4,
+      (r) => r['character'] as String,
+      columns: 'character',
+    );
+    return DailyPicks(
+      word: word,
+      phrase: phrase,
+      sentence: sentence,
+      kanji: kanjiChar == null ? null : kanji(kanjiChar),
+    );
+  }
+
+  /// A well-spread non-negative number from a seed and a salt, so each
+  /// pick (and each seed) lands somewhere unrelated to the last.
+  static int _mix(int seed, int salt) {
+    var x = (seed * 1000003 + salt * 7919) & 0x7fffffff;
+    x ^= x >> 13;
+    x = (x * 0x5bd1e995) & 0x7fffffff;
+    x ^= x >> 15;
+    return x;
+  }
+
   // -------------------------------------------------------------- search
 
   /// Searches by Japanese (kanji or kana, exact then prefix) or English (exact

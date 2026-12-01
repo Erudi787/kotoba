@@ -7,7 +7,9 @@ import '../../data/dictionary_activity.dart';
 import '../../data/dictionary_database.dart';
 import '../../data/dictionary_models.dart';
 import 'credits_screen.dart';
+import 'discover_view.dart';
 import 'entry_screen.dart';
+import 'kanji_screen.dart';
 import 'tag_labels.dart';
 
 /// The Dictionary tab: search Japanese (kanji or kana) or English, tap a result
@@ -31,6 +33,11 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
   Object? _error;
   List<SearchHit> _hits = const [];
   List<RecentLookup> _recents = const [];
+
+  /// Today's word / phrase / sentence / kanji, and how many times "Show me
+  /// others" was tapped (0 = today's own set).
+  DailyPicks _picks = const DailyPicks();
+  int _shuffles = 0;
   String _query = '';
 
   @override
@@ -51,13 +58,48 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
     try {
       final db = await widget.loader();
       if (!mounted) return;
-      setState(() => _db = db);
+      setState(() {
+        _db = db;
+        _picks = _pickFor(db);
+      });
       if (_query.isNotEmpty) _search(_query);
       await _loadRecents();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
     }
+  }
+
+  /// Days since 2000-01-01 in local time: the same all day, new each day.
+  static int _today() {
+    final n = DateTime.now();
+    return DateTime.utc(n.year, n.month, n.day).difference(DateTime.utc(2000)).inDays;
+  }
+
+  DailyPicks _pickFor(DictionaryDatabase db) {
+    try {
+      return db.dailyPicks(_today() + _shuffles * 100003);
+    } catch (_) {
+      return const DailyPicks(); // discovery is extra; search still works
+    }
+  }
+
+  void _shuffle() {
+    final db = _db;
+    if (db == null) return;
+    setState(() {
+      _shuffles++;
+      _picks = _pickFor(db);
+    });
+  }
+
+  Future<void> _openKanji(String character) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => KanjiScreen(db: _db!, activity: widget.activity, character: character),
+      ),
+    );
+    if (mounted) await _loadRecents();
   }
 
   Future<void> _loadRecents() async {
@@ -153,25 +195,16 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
         detail: 'The first time takes a few seconds. After that it opens instantly.',
       );
     }
-    if (_query.isEmpty && _recents.isNotEmpty) {
-      return _RecentList(
-        recents: _recents,
-        onTap: (r) => _openEntry(r.entryId),
-        onClear: _clearRecents,
-      );
-    }
     if (_query.isEmpty) {
-      return _Message(
-        icon: Icons.menu_book_outlined,
-        title: 'Look anything up',
-        detail: 'Try 食べる, たべる or "umbrella". Entries show other ways to say it, '
-            'from formal to casual to slang.',
-        iconColor: muted,
-        action: TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const CreditsScreen()),
-          ),
-          child: const Text('Credits & licences'),
+      return DiscoverView(
+        picks: _picks,
+        recents: _recents,
+        onOpenEntry: _openEntry,
+        onOpenKanji: _openKanji,
+        onShuffle: _shuffle,
+        onClearRecents: _clearRecents,
+        onCredits: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const CreditsScreen()),
         ),
       );
     }
@@ -192,68 +225,6 @@ class _DictionaryScreenState extends State<DictionaryScreen> {
         db: _db!,
         onTap: () => _openEntry(_hits[i].id),
       ),
-    );
-  }
-}
-
-/// Words you looked at recently, shown under the empty search box so you can
-/// get back to one without remembering how you found it.
-class _RecentList extends StatelessWidget {
-  final List<RecentLookup> recents;
-  final ValueChanged<RecentLookup> onTap;
-  final VoidCallback onClear;
-
-  const _RecentList({required this.recents, required this.onTap, required this.onClear});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 16),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-          child: Row(
-            children: [
-              Text('RECENT', style: theme.textTheme.labelSmall?.copyWith(color: muted)),
-              const Spacer(),
-              TextButton(onPressed: onClear, child: const Text('Clear')),
-            ],
-          ),
-        ),
-        for (final r in recents)
-          InkWell(
-            onTap: () => onTap(r),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 96, maxWidth: 140),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r.headword, style: theme.textTheme.titleMedium),
-                        if (r.reading != r.headword)
-                          Text(r.reading, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      r.meaning,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

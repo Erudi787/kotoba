@@ -86,6 +86,29 @@ class ExampleSentence {
   });
 }
 
+/// A real sentence for the Dictionary's "Today" set, with the word it's an
+/// example of (tapping it opens that word).
+class DailySentence {
+  final ExampleSentence sentence;
+  final int entryId;
+  final String headword;
+
+  const DailySentence({required this.sentence, required this.entryId, required this.headword});
+}
+
+/// What the Dictionary shows before you search: a word, a phrase, a sentence
+/// and a kanji to explore. Any can be null (e.g. no sentences file).
+class DailyPicks {
+  final SearchHit? word;
+  final SearchHit? phrase;
+  final DailySentence? sentence;
+  final KanjiDetail? kanji;
+
+  const DailyPicks({this.word, this.phrase, this.sentence, this.kanji});
+
+  bool get isEmpty => word == null && phrase == null && sentence == null && kanji == null;
+}
+
 /// One line in a list of search results.
 class SearchHit {
   final int id;

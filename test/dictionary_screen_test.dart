@@ -4,7 +4,7 @@ import 'dart:ui' show Size;
 
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart' show ListView, NavigationBar, Scrollable, TextField;
+import 'package:flutter/material.dart' show ListView, NavigationBar, Scrollable, Text, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kotoba/data/app_database.dart';
@@ -80,7 +80,7 @@ void main() {
 
       await openTab(tester);
       expect(opened, 1);
-      expect(find.text('Look anything up'), findsOneWidget);
+      expect(find.text('TODAY'), findsOneWidget);
 
       await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Home')));
       await tester.pumpAndSettle();
@@ -101,7 +101,7 @@ void main() {
       completer.complete(db);
       await tester.pumpAndSettle();
       expect(find.text('Preparing the dictionary…'), findsNothing);
-      expect(find.text('Look anything up'), findsOneWidget);
+      expect(find.text('TODAY'), findsOneWidget);
     });
 
     testWidgets('a failed open offers a retry that works', (tester) async {
@@ -117,7 +117,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text("Couldn't open the dictionary"), findsNothing);
-      expect(find.text('Look anything up'), findsOneWidget);
+      expect(find.text('TODAY'), findsOneWidget);
     });
   });
 
@@ -128,7 +128,7 @@ void main() {
       await search(tester, 'たべる');
 
       expect(find.text('食べる'), findsWidgets);
-      expect(find.text('Look anything up'), findsNothing);
+      expect(find.text('TODAY'), findsNothing);
     });
 
     testWidgets('English: a meaning finds the word, with its meaning shown', (tester) async {
@@ -156,16 +156,25 @@ void main() {
 
       await tester.tap(find.byTooltip('Clear'));
       await tester.pumpAndSettle();
-      expect(find.text('Look anything up'), findsOneWidget);
+      expect(find.text('TODAY'), findsOneWidget);
     });
   });
 
   group('recent lookups', () {
-    // Opens 食べる from search, goes back, and clears the box so the empty-state
-    // (where Recent lives) shows.
+    // Recent sits below the Today cards, which change daily (and could show
+    // the same word), so look only inside the Recent section.
+    final recentSection = find.byKey(const ValueKey('discover-recent'));
+    Finder inRecent(String text) => find.descendant(of: recentSection, matching: find.text(text));
+    Future<void> toRecent(WidgetTester tester) async {
+      await tester.scrollUntilVisible(recentSection, 200, scrollable: find.byType(Scrollable).last);
+      await tester.pumpAndSettle();
+    }
+
+    // Opens 食べる from search, goes back, and clears the box so the landing
+    // page (where Recent lives) shows.
     Future<void> lookUpAndReturn(WidgetTester tester) async {
       await search(tester, 'たべる');
-      await tester.tap(find.text('食べる').first);
+      await tester.tap(find.descendant(of: find.byType(ListView), matching: find.text('食べる')).first);
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -173,43 +182,42 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a fresh install shows the prompt, not an empty history', (tester) async {
+    testWidgets('a fresh install shows Today, not an empty history', (tester) async {
       await launch(tester);
       await openTab(tester);
-      expect(find.text('RECENT'), findsNothing);
-      expect(find.text('Look anything up'), findsOneWidget);
+      expect(find.text('TODAY'), findsOneWidget);
+      expect(recentSection, findsNothing);
     });
 
     testWidgets('a word you opened is listed under Recent, with its reading and meaning', (tester) async {
       await launch(tester);
       await openTab(tester);
       await lookUpAndReturn(tester);
+      await toRecent(tester);
 
-      expect(find.text('RECENT'), findsOneWidget);
-      expect(find.text('食べる'), findsOneWidget);
-      expect(find.text('たべる'), findsOneWidget);
-      expect(find.text('to eat'), findsOneWidget);
-      expect(find.text('Look anything up'), findsNothing);
+      expect(inRecent('RECENT'), findsOneWidget);
+      expect(inRecent('食べる'), findsOneWidget);
+      expect(inRecent('たべる'), findsOneWidget);
+      expect(inRecent('to eat'), findsOneWidget);
     });
 
     testWidgets('looking the same word up twice lists it once', (tester) async {
       await launch(tester);
       await openTab(tester);
       await lookUpAndReturn(tester);
-      await tester.tap(find.text('食べる'));
-      await tester.pumpAndSettle();
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await lookUpAndReturn(tester);
+      await toRecent(tester);
 
-      expect(find.text('食べる'), findsOneWidget);
+      expect(inRecent('食べる'), findsOneWidget);
     });
 
     testWidgets('tapping a recent reopens its entry', (tester) async {
       await launch(tester);
       await openTab(tester);
       await lookUpAndReturn(tester);
+      await toRecent(tester);
 
-      await tester.tap(find.text('食べる'));
+      await tester.tap(inRecent('食べる'));
       await tester.pumpAndSettle();
 
       expect(find.text('taberu'), findsOneWidget);
@@ -217,16 +225,73 @@ void main() {
       expect(find.text('Other ways to say it'), findsOneWidget);
     });
 
-    testWidgets('Clear empties the history and brings the prompt back', (tester) async {
+    testWidgets('Clear empties the history; Today stays', (tester) async {
       await launch(tester);
       await openTab(tester);
       await lookUpAndReturn(tester);
+      await toRecent(tester);
 
-      await tester.tap(find.text('Clear'));
+      await tester.tap(inRecent('Clear'));
       await tester.pumpAndSettle();
 
-      expect(find.text('RECENT'), findsNothing);
-      expect(find.text('Look anything up'), findsOneWidget);
+      expect(recentSection, findsNothing);
+      expect(find.text('TODAY'), findsOneWidget);
+    });
+  });
+
+  group('today on the landing page', () {
+    final today = find.byKey(const ValueKey('discover-today'));
+
+    testWidgets('shows a word, a phrase, a sentence and a kanji from the real dictionary', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      for (final label in ['WORD', 'PHRASE', 'SENTENCE']) {
+        expect(find.descendant(of: today, matching: find.text(label)), findsOneWidget, reason: label);
+      }
+      await tester.scrollUntilVisible(find.text('KANJI'), 150, scrollable: find.byType(Scrollable).last);
+      expect(find.text('KANJI'), findsOneWidget);
+    });
+
+    test('the same set for the same day; another seed gives a different one', () {
+      final a = db.dailyPicks(9000), b = db.dailyPicks(9000), c = db.dailyPicks(9000 + 100003);
+      expect(a.word!.id, b.word!.id);
+      expect(a.phrase!.id, b.phrase!.id);
+      expect(a.sentence!.sentence.id, b.sentence!.sentence.id);
+      expect(a.kanji!.character, b.kanji!.character);
+      expect([c.word!.id, c.phrase!.id, c.kanji!.character], isNot([a.word!.id, a.phrase!.id, a.kanji!.character]));
+    });
+
+    test('picks are everyday material: common words with kanji, common expressions, grade kanji', () {
+      for (var seed = 0; seed < 30; seed++) {
+        final p = db.dailyPicks(seed * 7919);
+        expect(p.word!.common, isTrue);
+        expect(p.word!.headword, isNot(p.word!.reading), reason: 'written with kanji');
+        expect(p.phrase!.common, isTrue);
+        expect(p.kanji!.grade, inInclusiveRange(1, 6));
+        expect(p.sentence!.sentence.japanese.length, inInclusiveRange(6, 18));
+      }
+    });
+
+    testWidgets('Show me others swaps the set', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      List<String> shown() => [
+            for (final t in tester.widgetList<Text>(find.descendant(of: today, matching: find.byType(Text))))
+              if (t.data != null) t.data!,
+          ];
+      final before = shown();
+      await tester.tap(find.text('Show me others'));
+      await tester.pumpAndSettle();
+      expect(shown(), isNot(before));
+    });
+
+    testWidgets('tapping the word opens its entry', (tester) async {
+      await launch(tester);
+      await openTab(tester);
+      await tester.tap(find.descendant(of: today, matching: find.text('WORD')));
+      await tester.pumpAndSettle();
+      expect(find.text('TODAY'), findsNothing, reason: 'the entry page is on top');
+      expect(find.byTooltip('Back'), findsOneWidget);
     });
   });
 
@@ -355,6 +420,7 @@ void main() {
     testWidgets('the credits are reachable from the empty search screen too', (tester) async {
       await launch(tester);
       await openTab(tester);
+      await tester.scrollUntilVisible(find.text('Credits & licences'), 200, scrollable: find.byType(Scrollable).last);
       await tester.tap(find.text('Credits & licences'));
       await tester.pumpAndSettle();
       expect(find.textContaining('CC BY 2.0 FR'), findsWidgets);
