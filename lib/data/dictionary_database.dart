@@ -21,7 +21,8 @@ const dictionarySchemaVersion = 1;
 
 /// Same contract for the example sentences file: must equal
 /// SENTENCES_SCHEMA_VERSION in tool/seed_db/build_sentences_db.py.
-const sentencesSchemaVersion = 1;
+/// 2: sentences carry an `everyday` flag (0 = harsh).
+const sentencesSchemaVersion = 2;
 
 /// And for the stroke order file: must equal STROKES_SCHEMA_VERSION in
 /// tool/seed_db/build_strokes_db.py.
@@ -310,7 +311,8 @@ class DictionaryDatabase {
         ? null
         : nth(
             'FROM ex.example x JOIN ex.sentence t ON t.id = x.sentence_id JOIN entry e ON e.id = x.entry_id '
-            'WHERE x.rank = 0 AND e.common = 1 AND length(t.jp) BETWEEN 6 AND 18 ORDER BY x.entry_id',
+            'WHERE x.rank = 0 AND e.common = 1 AND t.everyday = 1 AND length(t.jp) BETWEEN 6 AND 18 '
+            'ORDER BY x.entry_id',
             3,
             (r) => DailySentence(
               sentence: ExampleSentence(
@@ -438,8 +440,20 @@ class DictionaryDatabase {
   /// [sentencesFor].
   List<int> sentenceOrder() {
     if (!hasExamples) return const [];
-    return [for (final r in _db.select('SELECT id FROM ex.sentence ORDER BY length(jp), id')) r['id'] as int];
+    // From 5 characters: the very shortest are mostly bare exclamations, and
+    // 5+ starts on everyday phrases (知らない。 目が痛い。 無料です。).
+    return [
+      for (final r in _db.select(
+        'SELECT t.id FROM ex.sentence t WHERE t.everyday = 1 AND length(t.jp) >= 5 ORDER BY length(t.jp), t.id',
+      ))
+        r['id'] as int,
+    ];
   }
+
+  // `everyday = 0` marks harsh sentences (vulgar/derogatory words, insults),
+  // decided when the file is built (build_sentences_db.py). They're left out of
+  // what a learner meets without asking (this list, Today); an entry's own
+  // examples keep them, since you looked that word up.
 
   /// The sentences with [ids], in that order, each with the word it's the
   /// best example of (to open).

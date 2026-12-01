@@ -139,6 +139,34 @@ void main() {
       expect(page.every((s) => s.headword.isNotEmpty && s.sentence.english.isNotEmpty), isTrue);
     });
 
+    test('starts on everyday phrases: nothing under 5 characters, nothing harsh', () {
+      final order = db.sentenceOrder();
+      final firstPage = db.sentencesFor(order.take(50).toList());
+      expect(firstPage.first.sentence.japanese.length, greaterThanOrEqualTo(5));
+      for (final s in firstPage) {
+        expect(s.sentence.japanese, isNot(contains('死ね')));
+      }
+      // Across the whole list: no harsh phrase, but ばかり ("only") survives.
+      final all = [
+        for (var i = 0; i < order.length; i += 2000)
+          ...db.sentencesFor(order.sublist(i, (i + 2000).clamp(0, order.length))),
+      ];
+      for (final w in ['死ね', '黙れ', '馬鹿', 'クソ', 'ぶっ殺']) {
+        expect(all.where((s) => s.sentence.japanese.contains(w)), isEmpty, reason: w);
+      }
+      expect(all.where((s) => s.sentence.japanese.contains('ばかり')), isNotEmpty);
+      expect(order.length, greaterThan(60000), reason: 'only a few hundred are left out');
+    });
+
+    test('Today never picks a harsh sentence either', () {
+      for (var seed = 0; seed < 200; seed++) {
+        final jp = db.dailyPicks(seed * 31).sentence!.sentence.japanese;
+        for (final w in ['死ね', '黙れ', '馬鹿', 'クソ']) {
+          expect(jp, isNot(contains(w)));
+        }
+      }
+    });
+
     test('later pages come back in the order asked', () {
       final ids = db.sentenceOrder().skip(30000).take(20).toList();
       expect([for (final s in db.sentencesFor(ids)) s.sentence.id], ids);

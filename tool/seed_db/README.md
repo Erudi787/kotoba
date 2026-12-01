@@ -133,7 +133,9 @@ get examples, not just nouns. Per entry: at most 5, sentences checked as good
 examples (`~`) first, then shorter ones; sentences over 40 characters are
 skipped. `jpn-eng_links` is not read by the builder (the index carries the
 English id) but is kept for reference. Output (2026-11): 28k entries with
-examples, 61k sentences, 8.5 MB raw / 3.9 MB gzipped. Changing its shape means
+examples, 61k sentences, 8.6 MB raw / 3.9 MB gzipped. Each sentence carries
+`everyday` (0 for 248 harsh ones: a vulgar/derogatory/X-tagged word anywhere in
+it per the word index, or an insult from `HARSH_PHRASES`); schema version 2. Changing its shape means
 bumping `SENTENCES_SCHEMA_VERSION` here and `sentencesSchemaVersion` in
 `lib/data/dictionary_database.dart` together.
 

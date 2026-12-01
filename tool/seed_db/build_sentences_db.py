@@ -47,7 +47,7 @@ RAW_PATH = OUT_DIR / "sentences.sqlite"
 GZ_PATH = HERE / ".." / ".." / "assets" / "seed" / "sentences.sqlite.gz"
 
 # Bump with sentencesSchemaVersion in lib/data/dictionary_database.dart.
-SENTENCES_SCHEMA_VERSION = 1
+SENTENCES_SCHEMA_VERSION = 2
 
 # Examples kept per entry. Particles and です would otherwise link to tens of
 # thousands of sentences each; a learner reads two or three.
@@ -55,12 +55,22 @@ MAX_PER_ENTRY = 5
 # Very long sentences are hard to read on a phone and rarely the best example.
 MAX_JP_CHARS = 40
 
+# Insults and threats JMdict doesn't tag. Whole forms, not fragments: "ばか"
+# alone would also catch every ばかり ("only").
+HARSH_PHRASES = [
+    '死ね', '殺す', '殺せ', '殺してやる', 'ぶっ殺', 'くたばれ', '消えろ', '黙れ',
+    '馬鹿', 'バカ', 'ばかやろう', 'バカヤロー', 'くそったれ', 'クソ', '畜生', 'ちくしょう',
+]
+HARSH_TAGS = {'vulg', 'derog', 'X'}
+
 SCHEMA = f"""
 CREATE TABLE sentence (
     id INTEGER NOT NULL PRIMARY KEY,   -- Tatoeba Japanese sentence id
     jp TEXT NOT NULL,
     en TEXT NOT NULL,
-    en_id INTEGER NOT NULL             -- Tatoeba English sentence id
+    en_id INTEGER NOT NULL,            -- Tatoeba English sentence id
+    everyday INTEGER NOT NULL          -- 1 = fine to show unasked (browse list, Today);
+                                       -- 0 = harsh (vulgar/derogatory words, insults)
 );
 CREATE TABLE example (
     entry_id INTEGER NOT NULL,         -- JMdict entry id (= dictionary entry.id)
@@ -123,6 +133,11 @@ def main() -> None:
     for entry_id, text in d.execute("SELECT entry_id, text FROM form"):
         by_form[text].add(entry_id)
     order = {eid: (0 if common else 1, rank) for eid, common, rank in d.execute("SELECT id, common, freq_rank FROM entry")}
+    # Entries whose main sense is vulgar, derogatory or X-rated.
+    harsh_entries = {
+        eid for eid, misc in d.execute("SELECT entry_id, misc FROM sense WHERE idx = 0")
+        if HARSH_TAGS & set(misc.split(',')) if misc
+    }
     d.close()
     print(f"  {len(order)} entries")
 
@@ -153,6 +168,9 @@ def main() -> None:
 
     # entry -> candidates (good?, length, sentence id, surface)
     candidates: dict[int, list[tuple[int, int, int, str]]] = defaultdict(list)
+    # Sentences using a harsh word anywhere (every indexed word, not just the
+    # ones kept as examples) or a harsh phrase.
+    harsh: set[int] = {j for j, t in jp.items() if any(w in t for w in HARSH_PHRASES)}
     unresolved = 0
     for jid, eid, bline in index:
         text = jp.get(jid)
@@ -168,6 +186,8 @@ def main() -> None:
             if entry_id is None:
                 unresolved += 1
                 continue
+            if entry_id in harsh_entries:
+                harsh.add(jid)
             if entry_id in seen:
                 continue
             seen.add(entry_id)
@@ -196,9 +216,10 @@ def main() -> None:
         if e in en:
             en_of.setdefault(j, e)
     conn.executemany(
-        "INSERT INTO sentence VALUES (?,?,?,?)",
-        ((j, jp[j], en[en_of[j]], en_of[j]) for j in sorted(used)),
+        "INSERT INTO sentence VALUES (?,?,?,?,?)",
+        ((j, jp[j], en[en_of[j]], en_of[j], 0 if j in harsh else 1) for j in sorted(used)),
     )
+    print(f"  {len(used & harsh)} kept as word examples but marked not-everyday (harsh)")
     conn.commit()
     conn.execute("VACUUM")
     conn.close()
