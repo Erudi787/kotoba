@@ -1,6 +1,7 @@
+// Layout follows Flutter 3.50's app template (AGP 9, Kotlin configured through
+// the `kotlin {}` block rather than the removed `kotlinOptions`).
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -8,21 +9,16 @@ plugins {
 android {
     namespace = "com.kotoba.kotoba"
     compileSdk = flutter.compileSdkVersion
-    // path_provider_android and sqlite3_flutter_libs both require 27.0.12077973,
-    // newer than flutter.ndkVersion (26.3) -- pinned explicitly per Flutter's
-    // own build warning, rather than relying on Gradle's highest-wins fallback.
-    ndkVersion = "27.0.12077973"
+    // Flutter 3.50's default (28.2.13676358), which file_picker,
+    // flutter_local_notifications and flutter_plugin_android_lifecycle require.
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         // flutter_local_notifications (daily reminder) needs desugaring for
         // its scheduling APIs on older Android versions.
         isCoreLibraryDesugaringEnabled = true
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
@@ -43,6 +39,12 @@ android {
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
