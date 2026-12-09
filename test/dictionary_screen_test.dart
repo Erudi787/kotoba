@@ -545,7 +545,7 @@ void main() {
           );
       await openEat(tester);
 
-      expect(find.textContaining('Already in your N5/N4 deck'), findsOneWidget);
+      expect(find.textContaining('Already in your study deck'), findsOneWidget);
       expect(find.text('Add to my study list'), findsNothing);
     });
 

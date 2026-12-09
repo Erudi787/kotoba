@@ -16,8 +16,8 @@ schemas, dev setup and the detailed progress checklist.
 last 7 days, words you met today, and your "tricky" words. One button starts a
 session. Gear → Settings, chart → Stats.
 
-**Reviews** — spaced repetition with FSRS-4.5 over JLPT N5/N4 vocabulary and
-kanji (about 9,200 words and 284 kanji, most common first), plus any words you
+**Reviews** — spaced repetition with FSRS-4.5 over JLPT N5, N4 and N3 vocabulary
+and kanji (about 17,000 words and 654 kanji, most common first), plus any words you
 add from the Dictionary. A new word gets a short walkthrough first: the word
 with a real example sentence, then each of its kanji and what they're made of.
 Then flashcards: show the answer, rate it Missed / Struggled / Got it / Easy.
@@ -75,7 +75,7 @@ Flutter (Android), local-first:
 - `drift` + SQLite for your progress (`kotoba_review_state.sqlite`: review
   state and history, study list, recent lookups, settings).
 - Read-only bundled data, built offline by Python scripts in `tool/seed_db/`:
-  the N5/N4 study deck (`content.sqlite`), the full dictionary, example
+  the N5-N3 study deck (`content.sqlite`), the full dictionary, example
   sentences and stroke order (`*.sqlite.gz`, unpacked on first use).
 - The phone's own text-to-speech for pronunciation; local notifications for
   the reminder. No backend.
@@ -119,7 +119,7 @@ and web (Android is the only target that's been run).
 1.5. Home, offline dictionary, quiz — **done**.
 1.6. Quality of life (backup, audio, settings, stats, reminder, tricky words,
    stroke order) — **done**.
-2. N3 tier expansion — next, after a week of daily use.
+2. N3 tier expansion — **done** (study deck now N5-N3).
 3. Grammar points as reviewable cards.
 4. Listening cards.
 

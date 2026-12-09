@@ -42,6 +42,47 @@ void main() {
     expect(kanji, isNotEmpty);
   });
 
+  test('every word and kanji the app has ever shipped keeps its id (review history points at them)', () async {
+    // content_ids_v4.tsv is the deck as it was when N3 was added: each row's id
+    // and key. A rebuild that renumbers any of them would silently attach
+    // people's review history to the wrong words, so none may move. (Extend
+    // this with a newer fixture whenever the deck grows; never edit old rows.)
+    final vocab = {for (final v in await db.select(db.vocab).get()) v.id: v};
+    final kanji = {for (final k in await db.select(db.kanji).get()) k.id: k};
+    final lines = File('test/fixtures/content_ids_v4.tsv').readAsLinesSync().where((l) => l.isNotEmpty);
+    var checked = 0;
+    for (final line in lines) {
+      final f = line.split('\t');
+      final id = int.parse(f[1]);
+      if (f[0] == 'k') {
+        expect(kanji[id]?.character, f[2], reason: 'kanji id $id');
+      } else {
+        final v = vocab[id];
+        expect([v?.kanjiForm ?? '', v?.reading, v?.meaning], [f[2], f[3], f[4]], reason: 'vocab id $id');
+      }
+      checked++;
+    }
+    expect(checked, 9459, reason: '9,175 words + 284 kanji');
+  });
+
+  test('N3 was added: more kanji and words, in tiers, with new ids after the old ones', () async {
+    final vocab = await db.select(db.vocab).get();
+    final kanji = await db.select(db.kanji).get();
+    expect(kanji.where((k) => k.jlptLevel == 'N5').length, 103);
+    expect(kanji.where((k) => k.jlptLevel == 'N4').length, 181);
+    expect(kanji.where((k) => k.jlptLevel == 'N3').length, 370);
+    expect(vocab.where((v) => v.jlptLevel == 'N3').length, greaterThan(7000));
+    expect(kanji.where((k) => k.jlptLevel == 'N3').every((k) => k.id > 284), isTrue);
+    expect(vocab.where((v) => v.jlptLevel == 'N3').every((v) => v.id > 9175), isTrue);
+    // Frequency like any other kanji; most break down into components (the few
+    // that don't are basic radicals themselves: 王, 米, 馬, 竹...).
+    final n3 = kanji.where((k) => k.jlptLevel == 'N3').toList();
+    expect(n3.map((k) => k.character), containsAll(['政', '議', '党']));
+    expect(n3.every((k) => k.frequencyRank != null), isTrue);
+    final decomposed = n3.where((k) => k.components != '[]' && k.components.isNotEmpty).length;
+    expect(decomposed, greaterThan(n3.length * 0.95));
+  });
+
   test('shipped asset carries parseable components with readings', () async {
     final kanji = await db.select(db.kanji).get();
 

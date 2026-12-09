@@ -326,12 +326,13 @@ class StudySession {
     return query.get();
   }
 
-  /// The kanji set is small (284) and its tiers are real (KANJIDIC2's legacy
-  /// JLPT tag), so unlike vocab this stays N5 before N4, then most-common
-  /// first within a tier. Unranked kanji go last; ties fall back to id.
+  /// The kanji set is small (654) and its tiers are real (KANJIDIC2's legacy
+  /// JLPT tag; N3 is the most frequent half of its old level 2), so unlike
+  /// vocab this goes N5, then N4, then N3, most-common first within a tier.
+  /// Unranked kanji go last; ties fall back to id.
   Future<List<KanjiData>> _fetchNewKanji(Set<int> excluded, int count) async {
     final result = <KanjiData>[];
-    for (final tier in ['N5', 'N4']) {
+    for (final tier in ['N5', 'N4', 'N3']) {
       final remaining = count - result.length;
       if (remaining <= 0) break;
       final query = content.select(content.kanji)

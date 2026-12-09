@@ -132,7 +132,7 @@ void main() {
       expect(await activity.removeFromStudyList(99), isFalse);
     });
 
-    test('knows when a word is already in the bundled N5/N4 deck', () async {
+    test('knows when a word is already in the bundled study deck', () async {
       await content.into(content.vocab).insert(
             VocabCompanion.insert(
               kanjiForm: const Value('食べる'),

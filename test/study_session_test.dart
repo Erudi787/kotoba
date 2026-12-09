@@ -80,6 +80,16 @@ void main() {
     expect(queue.map((i) => i.headword), ['日', '猫', '稀', '難']);
   });
 
+  test('N3 kanji come after N5 and N4, even when more common', () async {
+    await seedKanji('政', tier: 'N3', rank: 1); // the most common of all, but N3
+    await seedKanji('難', tier: 'N4', rank: 50);
+    await seedKanji('日', tier: 'N5', rank: 400);
+    await seedKanji('議', tier: 'N3', rank: 2);
+
+    final queue = await session.buildQueue();
+    expect(queue.map((i) => i.headword), ['日', '難', '政', '議']);
+  });
+
   test('grading the same card twice updates it in place, not a duplicate row', () async {
     await seedKanji('水');
     await seedVocab('水', 'みず', 'water');

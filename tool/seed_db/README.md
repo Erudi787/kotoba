@@ -6,7 +6,7 @@ and are committed.
 
 | Script | Output | From |
 |---|---|---|
-| `build_content_db.py` | `content.sqlite`: the N5/N4 study deck | JMdict + KANJIDIC2 + KRADFILE-U |
+| `build_content_db.py` | `content.sqlite`: the N5-N3 study deck | JMdict + KANJIDIC2 + KRADFILE-U |
 | `build_dictionary_db.py` | `dictionary.sqlite.gz`: full dictionary + kanji | same files, unfiltered |
 | `build_sentences_db.py` | `sentences.sqlite.gz`: example sentences | Tatoeba (see below) |
 | `build_strokes_db.py` | `strokes.sqlite.gz`: stroke order | KanjiVG (see below) |
@@ -32,16 +32,32 @@ http://www.kanjicafe.com/kradfile_license.htm).
 JMdict itself has no JLPT field (that project was dropped from the
 format). KANJIDIC2 still carries the legacy 4-level JLPT tag, so:
 
-- **Kanji**: leveled directly from KANJIDIC2's legacy tag — old level 4
-  → N5, old level 3 → N4. Untagged/higher-level kanji are dropped.
-- **Vocab**: a kanji-containing word is N5 if every kanji in it is N5,
-  N4 if every kanji is N5 or N4, otherwise dropped (out of tier). It
-  also needs a JMdict priority tag (`news1`/`ichi1`/`spec1`/`spec2`/
-  `gai1`) to be included, to keep the deck to common words. Kana-only
-  words are kept as N5 if they carry a priority tag.
+- **Kanji**: leveled from KANJIDIC2's legacy tag. Old level 4 → N5, old
+  level 3 → N4. Old level 2 is really N3 and N2 together (739 kanji), so N3
+  is its `N3_KANJI_COUNT` (370, the commonly cited N3 size) most frequent
+  kanji by KANJIDIC2's newspaper rank. Untagged or harder kanji are dropped.
+- **Vocab**: a kanji-containing word gets the level of its hardest kanji (N5,
+  N4 or N3), or is dropped if any kanji is out of tier. It also needs a JMdict
+  priority tag (`news1`/`ichi1`/`spec1`/`spec2`/`gai1`) to be included, to keep
+  the deck to common words. Kana-only words are kept as N5 if they carry a
+  priority tag.
 
 This is an approximation, not authoritative JLPT word lists — acceptable
-for a personal v1 deck, not for a general-market product.
+for a personal deck, not for a general-market product.
+
+## Row ids are stable (important)
+
+`review_cards.content_id` in the app's progress database is `vocab.id` /
+`kanji.id` from this file. If a rebuild renumbered rows, everyone's review
+history would silently attach to the wrong words. So the builder reads the
+previous `assets/seed/content.sqlite` first: rows it still produces (matched
+on kanji form + reading + meaning, in id order for the few exact duplicates)
+keep their id, new rows are numbered after the highest existing id, and any
+old row it no longer produces is carried over unchanged with a warning.
+`test/content_asset_test.dart` checks every id in
+`test/fixtures/content_ids_v4.tsv` against the shipped file. When the deck
+grows, add a newer fixture; never edit old rows. Always run the builder from a
+checkout whose `assets/seed/content.sqlite` is the committed one.
 
 ## Kanji component breakdown
 
@@ -86,11 +102,11 @@ python3 build_content_db.py
 
 Writes `../../assets/seed/content.sqlite` (schema matches
 `lib/data/content_database.dart` — Vocab, Kanji tables). Current output:
-~9.2k vocab rows, 284 kanji rows. Changing the DB's shape *or the format of a
+~17.1k vocab rows, 654 kanji rows (N5-N3). Changing the DB's shape *or the format of a
 column* (as with `components` moving from a string to JSON) means bumping
 `CONTENT_SCHEMA_VERSION` in this script and the matching
 `_expectedContentSchemaVersion` in `content_database.dart`, together, so
-on-device copies get replaced. Currently 4.
+on-device copies get replaced. Currently 5.
 
 ## Introduction order (`frequency_rank`)
 

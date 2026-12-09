@@ -11,13 +11,14 @@ part 'content_database.g.dart';
 
 /// Read-only dictionary content, built offline from JMdict + KANJIDIC2
 /// by tool/seed_db and shipped as a bundled asset (assets/seed/content.sqlite).
-/// Filtered to JLPT N5/N4 frequency tier for v1 — see plan Phase 0/1.
+/// Filtered to JLPT N5, N4 and N3 (see tool/seed_db/README.md for how the levels
+/// are defined). Row ids are stable across rebuilds: review history points at them.
 class Vocab extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get kanjiForm => text().nullable()(); // null if kana-only word
   TextColumn get reading => text()(); // kana reading
   TextColumn get meaning => text()(); // primary English gloss
-  TextColumn get jlptLevel => text()(); // 'N5' | 'N4'
+  TextColumn get jlptLevel => text()(); // 'N5' | 'N4' | 'N3'
 
   /// JMdict's nfNN band (1 = the 500 most common words ... 48), or 49/50 for
   /// words that are tagged common but have no band. New words are introduced
@@ -40,7 +41,7 @@ class Kanji extends Table {
   TextColumn get components => text()();
 
   /// KANJIDIC2's newspaper-frequency rank, 1 = most common. New kanji are
-  /// introduced N5-before-N4, then by this.
+  /// introduced N5, then N4, then N3, each by this.
   IntColumn get frequencyRank => integer().nullable()();
 }
 
@@ -64,7 +65,7 @@ class ContentDatabase extends _$ContentDatabase {
 /// [_isCurrentVersion], which discards a stale on-device copy of the asset
 /// before drift ever sees it. Bump both constants together; there is no
 /// in-place migration, the content DB is replaced wholesale.
-const _expectedContentSchemaVersion = 4;
+const _expectedContentSchemaVersion = 5;
 
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {

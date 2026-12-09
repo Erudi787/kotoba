@@ -58,7 +58,7 @@ class RecentLookups extends Table {
 }
 
 /// Dictionary words you chose to study ("Add to my study list"). They aren't in
-/// the bundled N5/N4 deck, so the text is copied in here; reviewing one creates
+/// the bundled study deck, so the text is copied in here; reviewing one creates
 /// an ordinary [ReviewCards] row with contentType 'user' and contentId = [id].
 class UserWords extends Table {
   IntColumn get id => integer().autoIncrement()();

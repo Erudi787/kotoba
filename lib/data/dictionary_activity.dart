@@ -66,7 +66,7 @@ class DictionaryActivity {
     return (app.select(app.userWords)..where((w) => w.entryId.equals(entryId))).getSingleOrNull();
   }
 
-  /// Whether this word is already part of the bundled N5/N4 study deck, in
+  /// Whether this word is already part of the bundled study deck (N5-N3), in
   /// which case it will come up on its own and doesn't need adding.
   Future<bool> isInBundledDeck(DictionaryEntry entry) async {
     final matches = await (content.select(content.vocab)

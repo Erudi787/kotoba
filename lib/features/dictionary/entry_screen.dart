@@ -131,7 +131,7 @@ class _Header extends StatelessWidget {
 enum _ListState { loading, bundled, off, on }
 
 /// "Add to my study list": puts this word into your reviews as a new card
-/// (ahead of the bundled N5/N4 words). Words already in the bundled deck say so
+/// (ahead of the bundled words). Words already in the bundled deck say so
 /// instead, since they'll come up on their own. Adding can be undone; once
 /// you've started studying a word it stays, so its history isn't orphaned.
 class _StudyListControl extends StatefulWidget {
@@ -212,7 +212,7 @@ class _StudyListControlState extends State<_StudyListControl> {
               Icon(Icons.check_circle_outline, size: 18, color: muted),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('Already in your N5/N4 deck. It will come up on its own.',
+                child: Text('Already in your study deck. It will come up on its own.',
                     style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
               ),
             ],
